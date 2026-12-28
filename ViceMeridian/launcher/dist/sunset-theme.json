@@ -1,0 +1,19 @@
+{
+  "preset": "obsidian",
+  "colors": {
+    "bg": "#100f20",
+    "bg-elevated": "#19172e",
+    "surface": "#242139",
+    "surface-hover": "#322d4c",
+    "border": "#393451",
+    "border-strong": "#72658d",
+    "fg": "#fff5ef",
+    "fg-muted": "#c6bddc",
+    "fg-subtle": "#a199bc",
+    "accent": "#ff88ac",
+    "accent-fg": "#220e27",
+    "ok": "#53efd9",
+    "warn": "#ffcd78",
+    "danger": "#ff7089"
+  }
+}

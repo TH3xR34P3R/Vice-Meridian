@@ -1,0 +1,121 @@
+.vm-version {display:grid;gap:3px;flex:none;color:var(--fg-muted);font:600 12px/1.2 var(--font-sans)}
+.vm-version strong {font:400 13px/1.2 Bungee,sans-serif;color:var(--fg);letter-spacing:.035em}
+[data-theme=sunset] .vm-version strong {color:#ffac97}
+@media(max-width:750px){.vm-version strong{display:none}.vm-version{font-size:10px}}
+/* The art lives in the chrome only. Settings retain the user's palette. */
+.app-frame .top {
+  height: clamp(94px, 15vh, 128px);
+  position: relative;
+  isolation: isolate;
+  padding-top: 15px;
+  background: radial-gradient(ellipse at 0 120%, #47204c, transparent 56%), #100e26;
+  border-bottom: 1px solid #603354;
+  color: #fff5ef;
+}
+.top .coast {
+  position:absolute;
+  inset:0 0 0 auto;
+  height:100%; width:auto; aspect-ratio:3.96; max-width:53%;
+  z-index:-1;
+  background: linear-gradient(180deg, #09071d99, transparent 30%), url('/brand/sunset.png') right 59% / auto 132% no-repeat;
+  mask-image: linear-gradient(to right, transparent, black 40%);
+  pointer-events:none;
+}
+.top .brand { gap:11px; margin-inline-end:clamp(14px,2.3vw,40px) }
+.top .brand .brand-mark { width:40px; height:40px; --accent:#ff89ae; filter:drop-shadow(0 0 12px #fc48834d) }
+.top .wordmark {display:grid; gap:5px; min-width:131px}
+.top .brand .wordmark b, .boot-splash .boot-splash-word {
+  background:linear-gradient(173deg,#fff6db 15%,#ffc284 43%,#ff7b9a 69%,#ff62be 94%);
+  color:transparent;
+  background-clip:text;
+  padding-inline-end:5px;
+  letter-spacing:-.035em;
+}
+.top .brand .wordmark b {font-size:clamp(21px,2.5vw,30px); display:block; white-space:nowrap}
+.top .brand img.brand-mark {width:48px;height:48px}
+@media(max-width:980px){.top .brand img.brand-mark {display:none} .top .brand .wordmark b {font-size:20px}}
+@media(max-width:740px){.top .brand .wordmark b {font-size:16px!important} .top .wordmark {min-width:0}}
+.top .nav {background:linear-gradient(90deg,transparent,#100e2652 90%,transparent);border-radius:9px}
+#core-build {
+  display:flex; align-items:center; gap:6px;
+  font: 800 10px/1.2 Outfit, sans-serif; letter-spacing:.095em;
+  color:#ffcf92; text-transform:uppercase; white-space:nowrap;
+}
+#core-build::before {content:""; width:6px; height:6px; border-radius:50%; background:currentColor; box-shadow:0 0 8px currentColor}
+#core-build[data-local=true] {color:#66f8de}
+.top .nv {color:#e9e0f7; text-shadow:0 1px 5px #150d2d; font-size:16px; padding-inline:13px}
+.top .nv:hover {color:white}
+.top .slab, [data-theme=sunset] :is(#topbar-launch,#launch-more) {
+  background:linear-gradient(115deg,#ff81b7 0%,#ff9888 58%,#ffd087 100%);
+  box-shadow:inset 0 1px #ffffff59,0 3px 18px #fc4e9124;
+}
+.top .nv[aria-selected=true] {color:#23112d; text-shadow:none}
+.app-frame .win-btn {color:#fff6fd; background:#0e0c24a6}
+.app-frame .win-btn:hover {background:#523252}
+.app-frame .win-btn.close:hover {background:#c32c54}
+[data-theme=sunset] .actionbar {background:linear-gradient(115deg,#17152c,#211731 70%,#321c38)}
+[data-theme=sunset] .tabs {background:linear-gradient(90deg,#211930,#18162b)}
+[data-theme=sunset] .ul {background:linear-gradient(90deg,#ff73ac,#ffbe80)}
+[data-theme=sunset] .app-frame {--slab:linear-gradient(120deg,#ff86b0,#ffaf92)}
+[data-theme=sunset] #topbar-launch:hover:enabled {filter:brightness(1.09)}
+[data-theme=sunset] :is(.nv,.tab,.btn):focus-visible {outline-color:#65f4da}
+.top.compact-links .brand .wordmark b {font-size:20px}
+.top.compact-links .brand .brand-mark {width:30px; height:30px}
+.top.compact-links .wordmark {min-width:112px}
+.top.support-icons .brand .brand-mark {display:none}
+.top.icon-links .nv {font-size:14px;padding-inline:6px}
+.top:is(.compact-links,.support-icons,.icon-links) .coast {opacity:.45}
+@media(max-width:900px) {
+  .top .nv {padding-inline:9px;font-size:15px}
+  .top .brand {margin-inline-end:10px}
+  .top .coast {mask-image:linear-gradient(to right,transparent 28%,black 65%)}
+}
+@media(max-height:620px) {
+  .app-frame .top {height:80px;padding-top:18px}
+  .top .brand .wordmark b {font-size:24px}
+}
+@media(max-width:710px) {
+  .top .brand .brand-mark {display:none}
+  .top .coast {opacity:.35}
+}
+[dir=rtl] .top .coast {inset:0 auto 0 0;transform:scaleX(-1)}
+
+.top .brand .wordmark b, .boot-splash .boot-splash-word {
+  font-family:Bungee, Impact, sans-serif;
+  font-style:normal; font-weight:400; font-stretch:normal;
+  font-variation-settings:normal; letter-spacing:-.015em; line-height:1.12;
+}
+.top .brand .wordmark b {font-size:clamp(20px,2.35vw,28px)}
+html:not([dir=rtl]) .top .nv,
+html:not([dir=rtl]) .actionbar #topbar-launch,
+html:not([dir=rtl]) .page-title,
+html:not([dir=rtl]) .version-view h2 {
+  font-family:"Barlow Condensed",var(--font-sans);
+  font-weight:700; font-style:italic; font-stretch:normal;
+  font-variation-settings:normal; letter-spacing:.025em;
+}
+html:not([dir=rtl]) .top .nv {font-size:18px}
+html:not([dir=rtl]) .actionbar #topbar-launch {font-size:22px}
+.boot-splash .boot-splash-word {
+  -webkit-text-stroke:1.5px #230f36;
+  paint-order:stroke fill;
+  filter:drop-shadow(0 .055em 0 #241033) drop-shadow(0 .09em .18em #130a2bc9);
+}
+.top .brand .wordmark b {filter:drop-shadow(0 2px 0 #160e2c)}
+@media(forced-colors:active) {
+  .top .brand .wordmark b,.boot-splash .boot-splash-word {color:CanvasText;-webkit-text-stroke:0;filter:none}
+}
+
+/* Keep profile names readable while reserving room for the tabs. */
+@media(min-width:1020px){
+  .tabs .pf {max-width:clamp(206px,22vw,320px)}
+  .tabs .search-wrap {flex:0 1 190px;min-width:122px}
+}
+[data-reno] .setting-desc {margin:4px 0;line-height:1.4}
+[data-reno] .reno-install {margin:8px 0 14px}
+.reno-field {display:grid;grid-template-columns:minmax(0,1fr) 42%;align-items:center;
+  padding:7px 0;gap:12px;font-weight:600;color:var(--fg)}
+.reno-field select {width:100%;padding:6px 10px;border-radius:8px;background:var(--surface);
+  color:var(--fg);border:1px solid color-mix(in srgb,var(--fg) 20%, transparent);font:inherit}
+.reno-field select:focus-visible {outline:2px solid var(--fg);outline-offset:2px}
+.reno-field select:disabled {opacity:.58}

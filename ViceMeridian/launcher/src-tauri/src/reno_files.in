@@ -1,0 +1,15 @@
+&[
+    ("dxgi.dll", "df86e94e6ed75c8cc19866a33064ca6467e6122f8bcdb595f8d234241540852b"),
+    ("renodx-dlss5.addon64", "79871879324053d49931a9f8c1865fcb83e8146df4a56b146d7a8a14cc7e70fe"),
+    ("DLSS-Nexus.ini", "cec13e2ade5436c6ec705322d4c32b7f83d5807b781a1d55397fc8cbc89e4238"),
+    ("reshade-shaders/Shaders/DLSS5_Feed.fx", "c4ba1610df8e1593faa7c203d6d0517058d3a8ecf2dfda18ca67849844391456"),
+    ("reshade-shaders/Shaders/DrawText.fxh", "b79cc4dfb3e98bcf4c06193d00ea7631d74f467f73a4deeeee13e71336d3e680"),
+    ("reshade-shaders/Shaders/include/lumenite_Compute.fxh", "736e3f39fc0c48a405c4d10b0d158502009db940e2673ff778e6b919d3c1a55f"),
+    ("reshade-shaders/Shaders/include/lumenite_Helpers.fxh", "8826d613944be27e14095982b20098fff6d45e91c7d4028473c2f5b784c80028"),
+    ("reshade-shaders/Shaders/include/lumenite_Projections.fxh", "709ec414649b74e573ca0f12a5ef25998d332238f7cab14a3d91053c8d388cab"),
+    ("reshade-shaders/Shaders/lumenite_Kernel.fx", "463d2bada33fd3058383bc0273aba74df9d5f1db75fe13d8f305a22bf94526e3"),
+    ("reshade-shaders/Shaders/ReShade.fxh", "6dabfbbaf968c3871905d2ea17f96572ff7b1cec01310b5d0e5252b66b30174f"),
+    ("reshade-shaders/Shaders/ReShadeUI.fxh", "78adf672df47460297eb9fe6dd238d2aafa24510b52b84feb1a745dff70eb901"),
+    ("reshade-shaders/Textures/lumenite_bluenoise256.png", "2ad9e5b0bd28ddff569dbd756a551fe8e681b67eb72a83bb027434e1be24122b"),
+    ("nvngx_dlssnr.dll", "cdfa6c1ec784867182164c7836f324f087b5c9f374d0c9fe46f54999feabf3ed"),
+]

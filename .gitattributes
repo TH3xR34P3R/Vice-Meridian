@@ -1,0 +1,6 @@
+# Keep source bytes stable for the paired build identifiers.
+* -text
+*.png binary
+*.ico binary
+*.woff2 binary
+*.bin binary

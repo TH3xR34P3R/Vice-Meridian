@@ -1,0 +1,29 @@
+@font-face {
+  font-family: Bungee;
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/Bungee-Regular.ttf") format("truetype");
+}
+@font-face {
+  font-family: Outfit;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/fonts/Outfit.ttf") format("truetype");
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/BarlowCondensed-BoldItalic.ttf") format("truetype");
+}
+.boot-splash {
+  background:linear-gradient(90deg,#0e0b26dd,transparent 80%),url('/brand/sunset.png') 70% center / cover no-repeat #100e26;
+  justify-items:start;
+  padding-inline:9%;
+}
+.boot-splash-lockup {gap:10px; align-items:flex-start}
+.boot-splash .boot-splash-word {font-size:clamp(30px,6.4vw,110px);white-space:nowrap; color:#fff1e8;letter-spacing:-.015em}
+.meridian-splash-icon {width:clamp(65px,9vw,132px);height:auto}
+.sunset-edition {color:#80fbe7;letter-spacing:.26em;font:800 clamp(11px,1.2vw,18px)/1.4 Outfit,sans-serif}
