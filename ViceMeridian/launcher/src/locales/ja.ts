@@ -682,7 +682,7 @@ export default {
   "The next runs record light crash details for a report. You can turn this off in Settings → Advanced.": "次回以降の起動で、報告用に簡易的なクラッシュ詳細を記録します。「設定 → 詳細」でオフにできます。",
   "Save extra details in launcher.log after a GPU crash. May reduce performance.": "GPU のクラッシュ後に、詳しい情報を launcher.log に保存します。パフォーマンスが低下する場合があります。",
   "This build needs an x86-64-v3 CPU. Unavailable features: {0}.": "このビルドには x86-64-v3 対応の CPU が必要です。利用できない機能: {0}。",
-  "Missing shader-replace folder next to vodka.exe. Extract the full vodka-win64.zip archive (including shader-replace) into one folder.": "vodka.exe と同じ場所に shader-replace フォルダーがありません。vodka-win64.zip の内容全体 (shader-replace を含む) を 1 つのフォルダーに展開してください。",
+  "Missing shader-replace folder. Extract the entire Vice Meridian Full or Update ZIP into one folder so shader-replace is beside ViceMeridianCore.exe. For a custom location, use Settings \u2192 Advanced \u2192 Overrides \u2192 Shader replacements folder.": "shader-replace が見つかりません。Full または Update の ZIP 全体を ViceMeridianCore.exe と同じ場所に展開するか、設定 → 詳細 → オーバーライドでフォルダーを選択してください。",
   "Another launcher operation is in progress": "ランチャーで別の操作を実行中です",
   "Stop the current operation before importing saves.": "セーブデータをインポートする前に、現在の操作を停止してください。",
   "Choose a save folder separate from the current VODKA saves.": "現在の VODKA セーブデータとは別のセーブフォルダーを選んでください。",

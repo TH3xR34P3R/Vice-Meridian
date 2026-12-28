@@ -66,6 +66,11 @@ export function backendText(source: string): string {
   if (/^containers\s+scanning for shaders$/i.test(source)) {
     return t('Scanning game shader archives (~1–2 min on first pass)…')
   }
+  // Older cores can report an obsolete archive name and a personal path.
+  const missingShaders = /^Missing 'shader-replace' folder next to vodka\.exe \((.+)\)\. Extract the full vodka-win64\.zip archive \(including the shader-replace folder\) into one folder, not just the \.exe files\.$/.exec(source)
+  if (missingShaders) {
+    return t('Missing shader-replace folder. Extract the entire Vice Meridian Full or Update ZIP into one folder so shader-replace is beside ViceMeridianCore.exe. For a custom location, use Settings → Advanced → Overrides → Shader replacements folder.')
+  }
   if (getLanguage() === 'en') return t(source)
   // These notices combine the same translated cause and steps as the Play card.
   if (/^(?:RivaTuner Statistics Server \(RTSS\) |At one point the game waited 20 seconds or longer for the graphics card\.|The game may have timed out waiting for a frame or shader compilation\.|The game crashed inside the NVIDIA driver\.).*\n/.test(source)) {
@@ -93,11 +98,7 @@ export function backendText(source: string): string {
   if (memory) return t('RAM {0}, swap {1}, free cache space {2}', memory[1], memory[2], memory[3])
   const gpu = /^(\d+) adapter\(s\): (.+)\. Guest selection unverified\.$/.exec(source)
   if (gpu) return t('{0} adapter(s): {1}. Guest selection unverified.', gpu[1], gpu[2])
-  // The expected directory can contain parentheses and is only shown here.
-  const missingShaders = /^Missing 'shader-replace' folder next to vodka\.exe \((.+)\)\. Extract the full vodka-win64\.zip archive \(including the shader-replace folder\) into one folder, not just the \.exe files\.$/.exec(source)
-  if (missingShaders) {
-    return t('Missing shader-replace folder next to vodka.exe. Extract the full vodka-win64.zip archive (including shader-replace) into one folder.') + ' (' + missingShaders[1] + ')'
-  }
+
   const singleKey = /^([A-Za-z0-9_]+) accepts only one key\. Remove extra bindings before saving\.$/.exec(source)
   if (singleKey) return t('{0}: {1}', singleKey[1], t('Keep only one key for this action.'))
   if (/^Could not read a valid header from .*\. Check the game folder and verify the executable\.$/.test(source)) {

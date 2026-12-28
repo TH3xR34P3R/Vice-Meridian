@@ -11,6 +11,6 @@ This export requires an existing offline Windows build environment. It does not 
 .\Rebuild-Meridian.ps1
 ```
 
-The script builds the core first and embeds its digest into the launcher. Pair the resulting ViceMeridianCore.exe with larp-launcher.exe renamed to Vice Meridian.exe in a separate compatible test installation. Preserve your previous pair. The external shader pack, Agility runtime, SDL3, optional components and game files are separate prerequisites.
+The script builds the core first and embeds its digest into the launcher. Pair the resulting ViceMeridianCore.exe with larp-launcher.exe renamed to Vice Meridian.exe in a separate compatible test installation. Preserve your previous pair. Use the shader-replace folder from the matching R1.17 Full or Update ZIP. The Agility runtime, SDL3, optional components and game files are separate prerequisites.
 
 For a gameplay check, verify the launcher accepts the core and test the same city route after shader preparation. Record base frame times, slow frames over 100 ms, traffic and any focus changes. Check loading screens and road texture streaming visually.

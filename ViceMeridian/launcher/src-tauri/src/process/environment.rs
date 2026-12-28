@@ -320,8 +320,7 @@ fn build_for_adapter(
         );
         #[cfg(windows)]
         anyhow::bail!(
-            "Missing 'shader-replace' folder next to vodka.exe ({}). Extract the full vodka-win64.zip archive (including the shader-replace folder) into one folder, not just the .exe files.",
-            root.join("shader-replace").display()
+            crate::pcsetup::shaders::missing_shader_message(!paths.shader_replace.as_os_str().is_empty())
         );
     };
     child.env("LARP_SHADER_REPLACE", dir);

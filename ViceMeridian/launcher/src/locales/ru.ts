@@ -1356,7 +1356,7 @@ export default {
   "Missing": "Отсутствует",
   "Missing file name": "Отсутствует имя файла",
   "Missing runtimes: {0}": "Отсутствуют среды выполнения: {0}",
-  "Missing shader-replace folder next to vodka.exe. Extract the full vodka-win64.zip archive (including shader-replace) into one folder.": "Рядом с vodka.exe отсутствует папка shader-replace. Распакуйте весь архив vodka-win64.zip, включая эту папку, в один каталог.",
+  "Missing shader-replace folder. Extract the entire Vice Meridian Full or Update ZIP into one folder so shader-replace is beside ViceMeridianCore.exe. For a custom location, use Settings \u2192 Advanced \u2192 Overrides \u2192 Shader replacements folder.": "Папка shader-replace не найдена. Распакуйте весь ZIP Full или Update рядом с ViceMeridianCore.exe или укажите папку в разделе Настройки → Дополнительно → Переопределения.",
   "Missing: {0}": "Отсутствует: {0}",
   "Missing: {0}. Re-copy your game dump.": "Отсутствуют файлы: {0}. Скопируйте файлы игры заново.",
   "Modified from default": "Изменено относительно значения по умолчанию",

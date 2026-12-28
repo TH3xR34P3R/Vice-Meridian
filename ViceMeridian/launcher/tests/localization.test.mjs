@@ -895,7 +895,7 @@ function requiredMessages() {
     "Disabled in Windows settings. The current state could not be checked.",
     "Check pending. Recheck when the installation is no longer in use.",
     "Vice Meridian uses the 3 GiB NVIDIA shader address space.",
-    "Missing shader-replace folder next to vodka.exe. Extract the full vodka-win64.zip archive (including shader-replace) into one folder.",
+    "Missing shader-replace folder. Extract the entire Vice Meridian Full or Update ZIP into one folder so shader-replace is beside ViceMeridianCore.exe. For a custom location, use Settings → Advanced → Overrides → Shader replacements folder.",
     "Downloading official archive",
     "Verifying archive files",
     "Installing verified files",
@@ -1474,18 +1474,20 @@ test('Bindings: saving a stale edit explains how to recover in each language', a
   }
 })
 
-test('Play: the missing shader-replace launch error is localized and keeps its path', async () => {
-  const literal = /"(Missing 'shader-replace' folder next to vodka\.exe \(\{\}\)\.[^"]*)"/.exec(read('../src-tauri/src/process/environment.rs'))?.[1]
-  assert.ok(literal, 'The launch environment no longer sends this message')
-  const path = 'F:\\Games (SSD)\\VODKA\\shader-replace'
-  const message = literal.replace('{}', path)
-  const key = 'Missing shader-replace folder next to vodka.exe. Extract the full vodka-win64.zip archive (including shader-replace) into one folder.'
-  await setLanguage('en', null)
-  assert.equal(backendText(message), message.replace('vodka.exe', 'ViceMeridianCore.exe').replace('vodka-win64.zip', 'Vice-Meridian-R1-runtime.tar'))
-  for (const code of languages) {
+test('Play and Health share the shader folder guidance without exposing user paths', async () => {
+  const key = 'Missing shader-replace folder. Extract the entire Vice Meridian Full or Update ZIP into one folder so shader-replace is beside ViceMeridianCore.exe. For a custom location, use Settings → Advanced → Overrides → Shader replacements folder.'
+  const shaders = read('../src-tauri/src/pcsetup/shaders.rs')
+  assert.ok(shaders.includes(JSON.stringify(key)))
+  assert.ok(shaders.includes('missing_shader_message(!config.paths.shader_replace'))
+  assert.ok(read('../src-tauri/src/process/environment.rs').includes('missing_shader_message(!paths.shader_replace'))
+  const legacy = "Missing 'shader-replace' folder next to vodka.exe (F:/old (SSD)/shader-replace). Extract the full vodka-win64.zip archive (including the shader-replace folder) into one folder, not just the .exe files."
+  for (const code of ['en', ...languages]) {
     await setLanguage(code, null)
-    assert.notEqual(backendText(message), message, code + ' shows the English backend text')
-    assert.equal(backendText(message), t(key) + ' (' + path + ')', code)
+    assert.equal(backendText(legacy), t(key))
+    assert.equal(backendText(key), t(key))
+    if (code !== 'en') assert.notEqual(t(key), key)
+    assert.match(t(key), /shader-replace/)
+    assert.doesNotMatch(t(key), /R1\.4|F:\/old|vodka-win64/)
   }
 })
 

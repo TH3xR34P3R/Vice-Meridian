@@ -239,6 +239,14 @@ pub fn audit_shader_replace(dir: &Path) -> ShaderPackAudit {
     audit
 }
 
+pub(crate) fn missing_shader_message(custom: bool) -> &'static str {
+    if custom {
+        "The selected shader folder is unavailable. Choose the matching shader-replace folder under Settings → Advanced → Overrides, or clear the override to use the folder beside ViceMeridianCore.exe."
+    } else {
+        "Missing shader-replace folder. Extract the entire Vice Meridian Full or Update ZIP into one folder so shader-replace is beside ViceMeridianCore.exe. For a custom location, use Settings → Advanced → Overrides → Shader replacements folder."
+    }
+}
+
 pub(crate) fn check_shader_replace(config: &Config, root: &Path) -> Check {
     let title = "Shader replacements";
     let Some(dir) = resolve_shader_replace_dir(config, root) else {
@@ -249,7 +257,7 @@ pub(crate) fn check_shader_replace(config: &Config, root: &Path) -> Check {
             if crate::platform::WRAPPED {
                 "Missing shader-replace folder. Extract the complete Linux archive or select a shader folder."
             } else {
-                "Missing shader-replace folder next to vodka.exe. Extract the full vodka-win64.zip archive (including shader-replace) into one folder."
+                missing_shader_message(!config.paths.shader_replace.as_os_str().is_empty())
             },
         );
     };
@@ -289,7 +297,7 @@ pub(crate) fn check_shader_replace(config: &Config, root: &Path) -> Check {
             if crate::platform::WRAPPED {
                 "The shader-replace folder has no VODKA shader files. Restore shader-replace from the matching Linux archive."
             } else {
-                "The shader-replace folder has no VODKA shader files. Extract shader-replace again from the complete release archive."
+                "No compatible shaders found. Restore shader-replace from the Vice Meridian Full or Update ZIP or select the matching folder under Settings → Advanced → Overrides."
             },
         );
     }
@@ -306,7 +314,7 @@ pub(crate) fn check_shader_replace(config: &Config, root: &Path) -> Check {
             Status::Warn,
             format!(
                 "Incomplete bundled shader pack ({missing} missing) in {}. This is the shader-replace folder next to the selected vodka.exe: \
-                 restore it from the matching VODKA release, or select the vodka.exe of the new release in Settings → Launcher → Folders → VODKA core. Missing files: {names}",
+                 supply the complete matching shader pack or select it under Settings → Advanced → Overrides. Missing files: {names}",
                 dir.display()
             ),
         );

@@ -663,7 +663,7 @@ export default {
   "This build needs an x86-64-v3 CPU. Unavailable features: {0}.": "Bản build này cần CPU x86-64-v3. Tính năng không khả dụng: {0}.",
   "The cache folder does not exist yet. Prepare shaders first.": "Thư mục bộ nhớ đệm chưa tồn tại. Hãy chuẩn bị shader trước.",
   "Vice Meridian uses the 3 GiB NVIDIA shader address space.": "Đã bật 3 GiB cho Vice Meridian",
-  "Missing shader-replace folder next to vodka.exe. Extract the full vodka-win64.zip archive (including shader-replace) into one folder.": "Thiếu thư mục shader-replace cạnh vodka.exe. Hãy giải nén đầy đủ vodka-win64.zip (gồm cả shader-replace) vào cùng một thư mục.",
+  "Missing shader-replace folder. Extract the entire Vice Meridian Full or Update ZIP into one folder so shader-replace is beside ViceMeridianCore.exe. For a custom location, use Settings \u2192 Advanced \u2192 Overrides \u2192 Shader replacements folder.": "Thiếu thư mục shader-replace. Giải nén toàn bộ ZIP Full hoặc Update cạnh ViceMeridianCore.exe hoặc chọn thư mục trong Cài đặt → Nâng cao → Ghi đè.",
   "Downloading official archive": "Đang tải gói chính thức",
   "Verifying SHA-256 checksum…": "Đang xác minh checksum SHA-256…",
   "Verifying archive files": "Đang xác minh các tệp trong gói",

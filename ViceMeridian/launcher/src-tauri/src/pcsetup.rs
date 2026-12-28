@@ -368,7 +368,7 @@ fn shader_pack_issue(
         Err(error) => format!("Cannot verify the bundled shader pack ({error})."),
     };
     Some(Check::new("shaders", "Shader replacements", Status::Bad, format!(
-        "{issue} Restore the entire shader-replace folder from the matching release."
+        "{issue} Replace shader-replace with the complete matching shader pack."
     )))
 }
 

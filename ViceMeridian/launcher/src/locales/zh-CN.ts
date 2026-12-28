@@ -688,7 +688,7 @@ export default {
   "The next runs record light crash details for a report. You can turn this off in Settings → Advanced.": "接下来的几次运行会记录简要崩溃信息，便于报告问题。可在“设置 → 高级”中关闭。",
   "Save extra details in launcher.log after a GPU crash. May reduce performance.": "GPU 崩溃时将更多信息保存到 launcher.log。可能会降低性能。",
   "This build needs an x86-64-v3 CPU. Unavailable features: {0}.": "此版本需要支持 x86-64-v3 的处理器。不可用的功能：{0}。",
-  "Missing shader-replace folder next to vodka.exe. Extract the full vodka-win64.zip archive (including shader-replace) into one folder.": "vodka.exe 所在目录中缺少 shader-replace 文件夹。请将 vodka-win64.zip 的全部内容（包括 shader-replace）解压到同一个文件夹中。",
+  "Missing shader-replace folder. Extract the entire Vice Meridian Full or Update ZIP into one folder so shader-replace is beside ViceMeridianCore.exe. For a custom location, use Settings \u2192 Advanced \u2192 Overrides \u2192 Shader replacements folder.": "找不到 shader-replace 文件夹。请将 Full 或 Update ZIP 完整解压到 ViceMeridianCore.exe 所在目录，或在设置 → 高级 → 覆盖中选择文件夹。",
   "Another launcher operation is in progress": "启动器正在执行其他操作",
   "Stop the current operation before importing saves.": "请先停止当前操作，再导入存档。",
   "Choose a save folder separate from the current VODKA saves.": "请选择与当前 VODKA 存档文件夹相互独立的存档文件夹。",

@@ -90,7 +90,7 @@ export function t(source: string, ...args: (string | number)[]): string {
   const text = templateText.replace(/(?<![\w./\\:])VODKA(?![\w/\\]|\.[a-zA-Z])/g, 'Vice Meridian')
     .replace(/(?<![\w./\\:])vodka\.exe\b/g, 'ViceMeridianCore.exe')
     .replace(/(?<![\w./\\:])vodka-launcher\.exe\b/g, 'Vice Meridian.exe')
-    .replace(/(?<![\w./\\:])vodka-win64\.zip\b/g, 'Vice-Meridian-R1.4-full.zip')
+    .replace(/(?<![\w./\\:])vodka-win64\.zip\b/g, 'the Windows release archive')
   if (!args.length) return text
   // Keep the two operands together in an RTL sentence. The inner isolates
   // still protect each operand (including Arabic digits and localized units).

@@ -690,7 +690,7 @@ export default {
   "This build needs an x86-64-v3 CPU. Unavailable features: {0}.": "Diese Version benötigt eine x86-64-v3-CPU. Nicht verfügbare Funktionen: {0}.",
   "The cache folder does not exist yet. Prepare shaders first.": "Der Cache-Ordner existiert noch nicht. Bereite zuerst die Shader vor.",
   "Vice Meridian uses the 3 GiB NVIDIA shader address space.": "3 GiB für Vice Meridian aktiv",
-  "Missing shader-replace folder next to vodka.exe. Extract the full vodka-win64.zip archive (including shader-replace) into one folder.": "Im Ordner von vodka.exe fehlt der Ordner shader-replace. Entpacke das gesamte Archiv vodka-win64.zip einschließlich shader-replace in einen einzigen Ordner.",
+  "Missing shader-replace folder. Extract the entire Vice Meridian Full or Update ZIP into one folder so shader-replace is beside ViceMeridianCore.exe. For a custom location, use Settings \u2192 Advanced \u2192 Overrides \u2192 Shader replacements folder.": "Der Ordner shader-replace fehlt. Entpacke das gesamte Full- oder Update-ZIP neben ViceMeridianCore.exe oder wähle den Ordner unter Einstellungen → Erweitert → Überschreibungen.",
   "Downloading official archive": "Offizielles Archiv wird heruntergeladen",
   "Verifying SHA-256 checksum…": "SHA-256-Prüfsumme wird geprüft…",
   "Verifying archive files": "Dateien im Archiv werden geprüft",

@@ -34,8 +34,9 @@ Vice Meridian is a personal Windows fork built around long gameplay sessions and
 
 ## Using this build
 
-- **Updating an existing installation** — Close the game and launcher, back up your folder and any customised `Meridian-Performance.ini`, then extract the matching update over it. Replace both executables together. Keep the existing shader pack, Agility runtime, SDL3, graphics add-ons and personal settings. Check the core verification badge before playing.
-- **Building from Git** — Start with [BUILD.md](BUILD.md). This is a filtered source snapshot. The offline toolchain, VIrage build archive, external shader programs, runtime DLLs and game files must be supplied separately. The update ZIP alone cannot provision a fresh installation.
+- **First installation** — Download [R1.17 Full](https://github.com/TH3xR34P3R/Vice-Meridian/releases/download/R1.17/Vice-Meridian-R1.17-full.zip) and extract the entire ZIP into an empty folder. Keep `shader-replace` beside `ViceMeridianCore.exe`. Select your game folder, then install or verify Agility and SDL3 under **System → Runtimes**.
+- **Updating an existing installation** — Close the game and launcher, back up your folder and any customised `Meridian-Performance.ini`, then extract the matching update over it. Replace both executables together. Full and Update include the matching shader pack. Back up custom shaders before extraction. If you have an incompatible pack, move the old folder aside first. Clear any stale shader folder override under **Settings → Advanced → Overrides** to use the included pack. Check the core verification badge before playing.
+- **Building from Git** — Start with [BUILD.md](BUILD.md). This is a filtered source snapshot. The offline toolchain, VIrage build archive, runtime DLLs and game files must be supplied separately. For a local build, use the shader pack from the matching compiled ZIP. The update ZIP alone cannot provision a fresh installation.
 - **Managing updates** — The launcher and core use manual ZIP updates. Optional components have separate installation and repair controls.
 - **Save migration** — The launcher can import older save trees, including compatible VODKA saves. The [importer](ViceMeridian/launcher/src-tauri/src/save_import.rs) stages the incoming tree on the destination volume and rolls back if the final rename fails. Keep a separate backup.
 
