@@ -25,9 +25,9 @@ function installGuide(ready: boolean) {
   guide.className = 'reno-guide'
   const steps = document.createElement('ol')
   for (const line of [
-    'Close the game. Extract the matching DLSS-Nexus kit with ReShade and RenoDX to a separate folder. The ReShade installer alone is incomplete.',
-    'Open the extracted folder until you see dxgi.dll, renodx-dlss5.addon64, DLSS-Nexus.ini and reshade-shaders together. Include nvngx_dlssnr.dll unless the matching runtime is already installed.',
-    'Select that folder using the button below. Wait for “Installation verified”, then launch the game and press Home to open ReShade.',
+    'Close the game. In DLSS Nexus, select ViceMeridianCore.exe beside this launcher and finish installation. Return here without launching the core directly.',
+    'Click Finish DLSS Nexus setup below. If you have a separate extracted kit instead, select the folder containing dxgi.dll, renodx-dlss5.addon64 and reshade-shaders.',
+    'Launch through Vice Meridian. Press Home, select DLSS-Nexus.ini, check Generic Depth and confirm neural activity in the RenoDX panel.',
   ]) {
     const item = document.createElement('li')
     item.textContent = line
@@ -37,10 +37,10 @@ function installGuide(ready: boolean) {
   const label = document.createElement('summary')
   const tree = document.createElement('pre')
   const files = Array.from(manifest.matchAll(/\("([^"]+)",/g), match => match[1])
-  label.textContent = 'Required files (' + files.length + ') and troubleshooting'
-  tree.textContent = 'DLSS-Nexus/   ← Select this folder\n' + files.map(file => '  ' + file).join('\n')
+  label.textContent = 'Installation files (' + files.length + ') and troubleshooting'
+  tree.textContent = 'DLSS-Nexus/   ← Select this folder\n' + files.map(file => '  ' + file + (file === 'DLSS-Nexus.ini' ? ' (created if missing)' : '')).join('\n')
   const help = document.createElement('p')
-  help.textContent = 'Missing file? Check for a nested folder and keep the subfolders intact. Version mismatch? Back up your files and use a matching kit in a clean Vice Meridian folder. Repair preserves conflicting files. The launcher creates ReShade.ini if absent.'
+  help.textContent = 'Missing file? Check for a nested folder and keep the subfolders intact. Version mismatch? Back up your files and use a matching kit in a clean Vice Meridian folder. Repair preserves conflicting files. Setup preserves existing presets and adds missing RenoDX defaults to ReShade.ini.'
   details.append(label, tree, help)
   if (ready) {
     const wrapper = document.createElement('details')
@@ -62,13 +62,13 @@ export function mountReno(host:HTMLElement){
   note.setAttribute('role','status')
   const controls=document.createElement('div')
   panel.replaceChildren(note,controls)
-  async function refresh(edit?:[string,string],source?:string){
+  async function refresh(edit?:[string,string],source?:string,installed=false){
     if(!panel)return
     const disabled=isBusyProcess()
     controls.inert=true
-    note.textContent=source?'Checking local files…':'Reading ReShade.ini…'
+    note.textContent=(source||installed)?'Checking local files…':'Reading ReShade.ini…'
     try{
-      const data=await invoke<Record<string,string>>('reno_settings',{edit:edit??null,source:source??null})
+      const data=await invoke<Record<string,string>>('reno_settings',{edit:edit??null,source:source??null,installed})
       if(!panel.isConnected)return
       controls.replaceChildren()
       if(data.coreStatus) {
@@ -96,7 +96,7 @@ export function mountReno(host:HTMLElement){
       note.textContent = ready
         ? (disabled ? 'Use Home in game. Close the game to edit here.' : 'Home opens RenoDX in game. Changes apply on next launch.')
         : (disabled ? 'Close the game to install ReShade and RenoDX.' : 'Optional local install. The launcher does not download this kit.')
-      if (source && ready) note.textContent = 'Installation verified. ' + note.textContent
+      if ((source || installed) && ready) note.textContent = 'Runtime files verified. Setup complete. ' + note.textContent
       if (ready && data.shared === '1') note.textContent += ' MFG handles frame generation.'
       if (!disabled) {
         const warning = document.createElement('p')
@@ -107,10 +107,19 @@ export function mountReno(host:HTMLElement){
         button.textContent=ready?'Verify or repair from folder':'Install ReShade from folder'
         button.disabled=disabled
         button.onclick=async()=>{
-          const path=await open({directory:true,multiple:false,title:'Select the extracted folder containing dxgi.dll and DLSS-Nexus.ini'})
+          const path=await open({directory:true,multiple:false,title:'Select the extracted folder containing dxgi.dll and renodx-dlss5.addon64'})
           if(path)void refresh(undefined,path)
         }
-        controls.append(installGuide(ready),warning,button)
+        controls.append(installGuide(ready),warning)
+        if(data.detected === '1') {
+          const finish = document.createElement('button')
+          finish.className='btn sm reno-install'
+          finish.textContent=ready?'Verify installed DLSS Nexus':'Finish DLSS Nexus setup'
+          finish.onclick=()=>void refresh(undefined,undefined,true)
+          controls.append(finish)
+          if(!ready) note.textContent='DLSS Nexus files detected beside the core. Finish setup here without selecting a folder.'
+        }
+        controls.append(button)
       }
       if(!ready)return
       for(const [key,title,choices] of fields){
@@ -130,7 +139,7 @@ export function mountReno(host:HTMLElement){
     }catch(error){
       note.textContent = String(error)
       if(!controls.childElementCount) controls.append(installGuide(false))
-      if(source) {
+      if(source || installed) {
         const info = controls.querySelectorAll('details')
         info.forEach(section => { section.open = true })
       }

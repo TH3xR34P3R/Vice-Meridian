@@ -4,21 +4,27 @@ You can play without neural rendering. Vice Meridian installs this feature from 
 
 ## Before you start
 
-Use a trusted copy of the matching DLSS-Nexus package for ReShade and RenoDX, or a backup of a working installation. The standard ReShade installer alone lacks the add-on, preset and runtime. Check the filenames and SHA-256 values below before using files from another build.
+Use a trusted DLSS Nexus distribution. Close the game and back up any custom ReShade files before setup. The standard ReShade installer alone lacks the RenoDX add-on and neural runtime.
 
 **Using MFG?** The launcher shares the unsigned nvngx_dlssnr.dll at %LOCALAPPDATA%\DLSS5-NR\runtime. Other RenoDX games on the same Windows account can load it. Only proceed if you trust the files and accept this shared location.
 
-## Install
+## Install with DLSS Nexus
 
-1. Close the game. Open Vice Meridian. If prompted, choose **Use local ViceMeridianCore.exe**.
-2. Extract the kit to a separate folder. Keep the Shaders, include and Textures subfolders in place. If you extract several archives, combine their contents to match the layout below.
-3. Open Settings > Graphics and scroll to Neural rendering > ReShade. Click Install ReShade from folder.
-4. Choose the folder where you can see dxgi.dll, renodx-dlss5.addon64, DLSS-Nexus.ini and reshade-shaders together. In the example below, select DLSS-Nexus. If the ZIP extracted into two nested DLSS-Nexus folders, select the inner one.
-5. Wait for “Installation verified”. Start the game and press Home to open ReShade. Check the RenoDX controls. With MFG installed, use MFG for frame generation and RenoDX for neural rendering.
+1. In DLSS Nexus, select **ViceMeridianCore.exe** from your extracted Vice Meridian folder. It sits beside **Vice Meridian.exe**.
+2. Complete setup in Nexus. When it shows **Installed**, close Nexus. Skip its Launch game button.
+3. Open **Vice Meridian.exe** and go to **Settings > Graphics > Neural rendering · ReShade**. If prompted, choose **Use local ViceMeridianCore.exe**.
+4. Select **Finish DLSS Nexus setup**. If controls are already available, use **Verify installed DLSS Nexus**. You do not need to choose the folder again. Wait for **Setup complete**.
+5. Launch through Vice Meridian. Press **Home** to open ReShade and select **DLSS-Nexus.ini**. In Generic Depth, select the appropriate game depth buffer if needed. Check neural activity in the RenoDX panel during gameplay. With MFG installed, use MFG for frame generation.
+
+Nexus and Vice Meridian check different sets of files. A successful Nexus installation does not guarantee a matching runtime. Vice Meridian checks the supported runtime and effect files. Extra Nexus files are outside that check.
+
+## Install from a separate folder
+
+If you already have the matching loose files, choose **Install ReShade from folder** or **Verify or repair from folder**. Select the directory containing dxgi.dll, renodx-dlss5.addon64 and reshade-shaders together. Keep the nested folders intact. Then follow step 5 above.
 
 ## Folder layout
 
-The following list covers a clean installation. The launcher can reuse a matching installed file, including a shared nvngx_dlssnr.dll.
+Vice Meridian creates DLSS-Nexus.ini from its default preset if absent. It preserves recognised existing presets, including saved edits. A matching shared nvngx_dlssnr.dll can be reused.
 
 ```text
 DLSS-Nexus/
@@ -41,10 +47,13 @@ DLSS-Nexus/
 
 - **Missing file** — Check the extracted folder against the list above. Select the parent of reshade-shaders. Do not select the ZIP or the Shaders subfolder.
 - **Version mismatch** — The launcher checks existing files first and preserves conflicting versions. Back up the existing installation, then use a clean Full installation and matching kit. A different shared runtime can still affect a clean install. Check other RenoDX games before changing it.
-- **ReShade.ini has no RenoDX section** — Close the game and back up the existing ReShade.ini beside the launcher. Move it out of the folder and retry to let the launcher create its default configuration. Keep your backup for any custom effects.
-- **Already installed** — Use Verify or repair from folder. The launcher creates the Natural Realism - 2 Pass preset if missing and preserves edits to an existing copy.
+- **Unrecognised DLSS-Nexus.ini** — Back up the file beside the launcher and move it aside. Retry to create the default preset.
+- **ReShade.ini** — Setup adds a missing RenoDX section while retaining the existing settings. If a partial or duplicate section prevents setup, back up that file and move it aside before retrying.
+- **Missing controls** — Check that the game is closed and that Nexus was installed for the active local core. Restart the launcher after installing externally.
 
 ## Expected SHA-256 values
+
+The DLSS-Nexus.ini hash below identifies the generated default only. Edited presets can have a different hash.
 
 In PowerShell, run `Get-FileHash -Algorithm SHA256 .\dxgi.dll` from the extracted folder. Substitute any other relative path below to check that file.
 

@@ -249,6 +249,29 @@ pub(super) fn local_provider(exe: &Path) -> bool {
         })
 }
 
+// ReShade rewrites this preset on save. Never import an unverified external
+// preset into a fresh installation. Keep an existing user preset in place.
+const PRESET: &str = "DLSS-Nexus.ini";
+const BASE_PRESET: &[u8] = b"Techniques=\nTechniqueSorting=Lumenite_Kernel@lumenite_Kernel.fx,DLSS5_Feed@DLSS5_Feed.fx\n\n[DLSS5_Feed.fx]\nPreprocessorDefinitions=DLSS5_MV_PROVIDER=3\n";
+
+fn preset_text(raw: &[u8]) -> bool {
+    std::str::from_utf8(raw).is_ok_and(|text| {
+        !text.contains('\0') && text.trim_start_matches('\u{feff}').lines().any(|line| {
+            line.trim() == "[DLSS5_Feed.fx]" || line.split_once('=').is_some_and(|(key, _)|
+                matches!(key.trim(), "Techniques" | "TechniqueSorting" | "PreprocessorDefinitions"))
+        })
+    })
+}
+
+fn with_reno_defaults(old: &str) -> Option<String> {
+    if old.contains('\0') || old.trim_start_matches('\u{feff}').lines().any(|line|
+        line.trim().eq_ignore_ascii_case(SECTION)) {
+        return None;
+    }
+    let (_, defaults) = include_str!("reno-default.ini").split_once(SECTION)?;
+    Some(format!("{old}\n{SECTION}{defaults}"))
+}
+
 fn install(root: &Path, source: &Path) -> Result<()> {
     let mut pending = Vec::new();
     for &(name, pin) in FILES {
@@ -266,6 +289,17 @@ fn install(root: &Path, source: &Path) -> Result<()> {
         }
         let dest = root.join(name);
         let exists = dest.try_exists()?;
+        if name == PRESET {
+            if exists {
+                plain(&dest)?;
+                let meta = fs::metadata(&dest)?;
+                ensure!(meta.is_file() && meta.len() <= 1024 * 1024 && preset_text(&fs::read(&dest)?),
+                    "Unrecognised DLSS-Nexus.ini beside the launcher. Back it up and move it out of this folder before retrying.");
+            } else {
+                pending.push((settings::stage_write(&dest, BASE_PRESET)?, dest));
+            }
+            continue;
+        }
         let input = if exists {
             dest.clone()
         } else {
@@ -310,26 +344,27 @@ fn install(root: &Path, source: &Path) -> Result<()> {
         }
         ensure!(
             format!("{:x}", hash.finalize()) == pin,
-            "Version mismatch for {name}. Existing files kept."
+            "Version mismatch for {name} in {}. Existing files kept.", if exists { "the launcher folder" } else { "the selected kit" }
         );
         if let Some(t) = temp {
             pending.push((t, dest));
         }
     }
     let ini = root.join("ReShade.ini");
+    let mut merge = None;
     if !ini.try_exists()? {
         pending.push((
             settings::stage_write(&ini, include_bytes!("reno-default.ini"))?,
-            ini,
+            ini.clone(),
         ));
     } else {
-        ensure!(
-            !ini.is_symlink()
-                && parse(&fs::read_to_string(&ini)?, None)?
-                    .0
-                    .contains_key("NeuralUplift"),
-            "Existing ReShade.ini has no RenoDX section. Preserved."
-        );
+        plain(&ini)?;
+        let old = fs::read_to_string(&ini)?;
+        if !parse(&old, None)?.0.contains_key("NeuralUplift") {
+            let next = with_reno_defaults(&old).context("Incomplete RenoDX section in ReShade.ini. Back it up and move it aside before retrying.")?;
+            ensure!(parse(&next, None)?.0.contains_key("NeuralUplift"), "Invalid RenoDX defaults");
+            merge = Some((old, settings::stage_write(&ini, next.as_bytes())?));
+        }
     }
     // Save the named look once. A user-edited copy must survive repairs.
     let mut presets =
@@ -361,6 +396,13 @@ fn install(root: &Path, source: &Path) -> Result<()> {
             return Err(e.error.into());
         }
         added.push(path);
+    }
+    if let Some((old, staged)) = merge {
+        settings::persist_staged(staged, &ini, || {
+            plain(&ini)?;
+            ensure!(fs::read_to_string(&ini)? == old, "ReShade.ini changed. Retry setup.");
+            Ok(())
+        })?;
     }
     separate(root)
 }
@@ -397,12 +439,17 @@ fn paired_core(selected: &Path, expected: &Path) -> bool {
 pub(super) fn reno_settings(
     state: State<'_, Launcher>,
     source: Option<PathBuf>,
+    installed: Option<bool>,
     edit: Option<(String, String)>,
 ) -> Reply<Values> {
     reply((|| -> Result<Values> {
         let exe = std::env::current_exe()?;
         let root = exe.parent().context("Missing launcher directory")?;
         let ini = root.join("ReShade.ini");
+        let source = if installed == Some(true) {
+            ensure!(source.is_none(), "Choose one installation source");
+            Some(root.to_owned())
+        } else { source };
         let expected = root.join("ViceMeridianCore.exe");
         let saved = Config::read_saved(&state.base)?;
         if !saved.as_ref().is_some_and(|c| paired_core(&c.paths.larp_exe, &expected)) {
@@ -419,6 +466,9 @@ pub(super) fn reno_settings(
         let read = || -> Result<Values> {
             let mut v = parse(&settings::read_optional(&ini)?, None)?.0;
             let ready = complete(root, &v);
+            if root.join("dxgi.dll").is_file() && root.join("renodx-dlss5.addon64").is_file() {
+                v.insert("detected".into(), "1".into());
+            }
             v.insert("ready".into(), if ready { "1" } else { "0" }.into());
             v.insert(
                 "shared".into(),
