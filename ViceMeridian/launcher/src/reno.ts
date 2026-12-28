@@ -1,3 +1,4 @@
+import manifest from '../src-tauri/src/reno_files.in?raw'
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 import { isBusyProcess } from './render'
@@ -17,6 +18,40 @@ const fields: [string,string,string[][]][] = [
   ['NRStyle','Style',['0','1','2'].map(v=>[v,'Style '+v])],
   ['NRPreset','Model preset',['0','1','2'].map(v=>[v,'Preset '+v])],
 ]
+
+function installGuide(ready: boolean) {
+  const guide = document.createElement('div')
+  guide.className = 'reno-guide'
+  const steps = document.createElement('ol')
+  for (const line of [
+    'Close the game. Extract the matching DLSS-Nexus kit with ReShade and RenoDX to a separate folder. The ReShade installer alone is incomplete.',
+    'Open the extracted folder until you see dxgi.dll, renodx-dlss5.addon64, DLSS-Nexus.ini and reshade-shaders together. Include nvngx_dlssnr.dll unless the matching runtime is already installed.',
+    'Select that folder using the button below. Wait for “Installation verified”, then launch the game and press Home to open ReShade.',
+  ]) {
+    const item = document.createElement('li')
+    item.textContent = line
+    steps.append(item)
+  }
+  const details = document.createElement('details')
+  const label = document.createElement('summary')
+  const tree = document.createElement('pre')
+  const files = Array.from(manifest.matchAll(/\("([^"]+)",/g), match => match[1])
+  label.textContent = 'Required files (' + files.length + ') and troubleshooting'
+  tree.textContent = 'DLSS-Nexus/   ← Select this folder\n' + files.map(file => '  ' + file).join('\n')
+  const help = document.createElement('p')
+  help.textContent = 'Missing file? Check for a nested folder and keep the subfolders intact. Version mismatch? Back up your files and use a matching kit in a clean Vice Meridian folder. Repair preserves conflicting files. The launcher creates ReShade.ini if absent.'
+  details.append(label, tree, help)
+  if (ready) {
+    const wrapper = document.createElement('details')
+    const heading = document.createElement('summary')
+    heading.textContent = 'How to verify or repair'
+    wrapper.append(heading, steps, details)
+    guide.append(wrapper)
+  } else {
+    guide.append(steps, details)
+  }
+  return guide
+}
 
 export function mountReno(host:HTMLElement){
   const panel=host.querySelector<HTMLElement>('[data-reno]')
@@ -38,22 +73,22 @@ export function mountReno(host:HTMLElement){
       const ready=data.ready==='1'
       note.textContent = ready
         ? (disabled ? 'Use Home in game. Close the game to edit here.' : 'Home opens RenoDX in game. Changes apply on next launch.')
-        : 'Choose the folder containing ReShade and RenoDX.'
+        : (disabled ? 'Close the game to install ReShade and RenoDX.' : 'Optional local install. The launcher does not download this kit.')
       if (source && ready) note.textContent = 'Installation verified. ' + note.textContent
       if (ready && data.shared === '1') note.textContent += ' MFG handles frame generation.'
       if (!disabled) {
         const warning = document.createElement('p')
         warning.className = 'setting-desc'
-        warning.textContent = 'With MFG, other RenoDX games on this account can load the shared unsigned DLL.'
+        warning.textContent = 'With MFG, the unsigned nvngx_dlssnr.dll is shared with other RenoDX games on this Windows account. Only use files you trust.'
         const button=document.createElement('button')
         button.className='btn sm reno-install'
         button.textContent=ready?'Verify or repair from folder':'Install ReShade from folder'
         button.disabled=disabled
         button.onclick=async()=>{
-          const path=await open({directory:true,multiple:false})
+          const path=await open({directory:true,multiple:false,title:'Select the extracted folder containing dxgi.dll and DLSS-Nexus.ini'})
           if(path)void refresh(undefined,path)
         }
-        controls.append(warning,button)
+        controls.append(installGuide(ready),warning,button)
       }
       if(!ready)return
       for(const [key,title,choices] of fields){
@@ -70,7 +105,13 @@ export function mountReno(host:HTMLElement){
         select.onchange=()=>{const value=select.value;select.value=current;void refresh([key,value])}
         label.append(select);controls.append(label)
       }
-    }catch(error){note.textContent=String(error)}
+    }catch(error){
+      note.textContent = String(error)
+      if(source) {
+        const info = controls.querySelectorAll('details')
+        info.forEach(section => { section.open = true })
+      }
+    }
     finally{controls.inert=false}
   }
   void refresh()

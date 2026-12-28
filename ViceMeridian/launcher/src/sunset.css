@@ -119,3 +119,11 @@ html:not([dir=rtl]) .actionbar #topbar-launch {font-size:22px}
   color:var(--fg);border:1px solid color-mix(in srgb,var(--fg) 20%, transparent);font:inherit}
 .reno-field select:focus-visible {outline:2px solid var(--fg);outline-offset:2px}
 .reno-field select:disabled {opacity:.58}
+
+[data-reno] .reno-guide {line-height:1.45;overflow-wrap:anywhere;min-width:0}
+[data-reno] .reno-guide ol {padding-left:1.5em;margin:8px 0}
+[data-reno] .reno-guide li {margin-bottom:6px}
+[data-reno] .reno-guide li::marker,[data-reno] .reno-guide summary {color:#70f3e4;font-weight:700}
+[data-reno] .reno-guide summary {cursor:pointer;padding:6px 0}
+[data-reno] .reno-guide pre {white-space:pre-wrap;overflow-wrap:anywhere;padding:10px;border-radius:8px;background:var(--surface);font-size:0.9em}
+[data-reno] .reno-guide + .setting-desc {margin-top:8px}

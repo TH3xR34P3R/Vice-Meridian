@@ -9,6 +9,10 @@ Vice Meridian is a personal Windows fork built around long gameplay sessions and
 > [!WARNING]
 > **Hurricane mission** — Before starting this mission, turn off **Settings → Game → Fixes → Dynamic Weather Fix** and restart the game. Leaving it enabled can block progression. You can turn it back on afterwards. Rain Fix is independent and can stay on.
 
+## Optional neural rendering
+
+Follow the [ReShade and RenoDX installation guide](RESHADE.md) for the required DLSS-Nexus files, folder layout, MFG shared runtime warning and repair steps.
+
 ## Screenshots
 
 **R1.17 launcher** · Graphics settings at 3440 × 1440
