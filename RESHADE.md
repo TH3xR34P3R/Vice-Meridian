@@ -8,6 +8,12 @@ Use a trusted copy of the matching DLSS-Nexus package for ReShade and RenoDX, or
 
 **Using MFG?** The launcher shares the unsigned nvngx_dlssnr.dll at %LOCALAPPDATA%\DLSS5-NR\runtime. Other RenoDX games on the same Windows account can load it. Only proceed if you trust the files and accept this shared location.
 
+## If the launcher asks for a paired core
+
+Open Settings > Graphics and scroll to Neural rendering. Close the game first. Choose **Use local ViceMeridianCore.exe** to select the core beside the launcher. This changes the saved core selection. If the file is missing, extract the entire Full ZIP into a new folder and open the launcher there.
+
+On an older launcher showing “Select the paired local core”, open **Settings > Launcher > Folders**, click **Browse** on the core row and select **ViceMeridianCore.exe** from the same folder as **Vice Meridian.exe**. Then return to **Settings > Graphics**. If you keep several installations, repeat this step whenever you switch folders. Do not select the game executable or the launcher itself.
+
 ## Install
 
 1. Close the game. Open Vice Meridian and make sure the selected core is ViceMeridianCore.exe beside the launcher.

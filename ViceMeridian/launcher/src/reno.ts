@@ -1,3 +1,4 @@
+import { changePath } from './paths'
 import manifest from '../src-tauri/src/reno_files.in?raw'
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
@@ -70,6 +71,27 @@ export function mountReno(host:HTMLElement){
       const data=await invoke<Record<string,string>>('reno_settings',{edit:edit??null,source:source??null})
       if(!panel.isConnected)return
       controls.replaceChildren()
+      if(data.coreStatus) {
+        const found = data.coreStatus === 'select'
+        note.textContent = found
+          ? 'ReShade needs the core beside this launcher. ' + (disabled ? 'Close the game before switching.' : 'Use the local core to change your saved selection.')
+          : 'ViceMeridianCore.exe is missing or linked. Extract the entire Full ZIP into a new folder and open Vice Meridian.exe there.'
+        if(found && !disabled) {
+          const pair = document.createElement('button')
+          pair.className = 'btn sm reno-install'
+          pair.textContent = 'Use local ViceMeridianCore.exe'
+          pair.onclick = async () => {
+            pair.disabled = true
+            try {
+              if(await changePath('larpExe', data.localCore) && panel.isConnected) await refresh()
+            } catch(error) { note.textContent = String(error) }
+            finally { pair.disabled = false }
+          }
+          controls.append(pair)
+        }
+        controls.append(installGuide(false))
+        return
+      }
       const ready=data.ready==='1'
       note.textContent = ready
         ? (disabled ? 'Use Home in game. Close the game to edit here.' : 'Home opens RenoDX in game. Changes apply on next launch.')
@@ -107,6 +129,7 @@ export function mountReno(host:HTMLElement){
       }
     }catch(error){
       note.textContent = String(error)
+      if(!controls.childElementCount) controls.append(installGuide(false))
       if(source) {
         const info = controls.querySelectorAll('details')
         info.forEach(section => { section.open = true })

@@ -224,9 +224,6 @@ fn complete(root: &Path, values: &Values) -> bool {
 }
 
 pub(super) fn local_provider(exe: &Path) -> bool {
-    let Some(parent) = exe.parent() else {
-        return false;
-    };
     let Ok(current) = std::env::current_exe() else {
         return false;
     };
@@ -235,8 +232,7 @@ pub(super) fn local_provider(exe: &Path) -> bool {
     };
     if exe.is_symlink()
         || !root.join("renodx-dlss5.addon64").is_file()
-        || parent != root
-        || exe != root.join("ViceMeridianCore.exe")
+        || !paired_core(exe, &root.join("ViceMeridianCore.exe"))
     {
         return false;
     }
@@ -391,6 +387,12 @@ pub(super) fn framegen_only(root: &Path) -> Result<()> {
     Ok(())
 }
 
+fn paired_core(selected: &Path, expected: &Path) -> bool {
+    selected.is_absolute() && !selected.is_symlink() && !expected.is_symlink()
+        && expected.is_file()
+        && matches!((selected.canonicalize(), expected.canonicalize()), (Ok(a), Ok(b)) if a == b)
+}
+
 #[tauri::command]
 pub(super) fn reno_settings(
     state: State<'_, Launcher>,
@@ -401,11 +403,18 @@ pub(super) fn reno_settings(
         let exe = std::env::current_exe()?;
         let root = exe.parent().context("Missing launcher directory")?;
         let ini = root.join("ReShade.ini");
-        if let Some(saved) = Config::read_saved(&state.base)? {
-            ensure!(
-                saved.paths.larp_exe == root.join("ViceMeridianCore.exe"),
-                "Select the paired local core for ReShade settings"
-            );
+        let expected = root.join("ViceMeridianCore.exe");
+        let saved = Config::read_saved(&state.base)?;
+        if !saved.as_ref().is_some_and(|c| paired_core(&c.paths.larp_exe, &expected)) {
+            ensure!(edit.is_none() && source.is_none(), "Select ViceMeridianCore.exe beside this launcher first.");
+            let mut status = Values::new();
+            status.insert("coreStatus".into(), if expected.is_file() && !expected.is_symlink() {
+                "select".into()
+            } else {
+                "missing".into()
+            });
+            status.insert("localCore".into(), expected.to_string_lossy().into_owned());
+            return Ok(status);
         }
         let read = || -> Result<Values> {
             let mut v = parse(&settings::read_optional(&ini)?, None)?.0;
@@ -434,17 +443,8 @@ pub(super) fn reno_settings(
             "Choose only one operation"
         );
         let config = Config::load(&state.base)?;
-        ensure!(
-            config.paths.larp_exe == root.join("ViceMeridianCore.exe")
-                && !config.paths.larp_exe.is_symlink(),
-            "Use the paired local core"
-        );
-        ensure!(
-            config.paths.larp_exe.canonicalize()?
-                == root.join("ViceMeridianCore.exe").canonicalize()?,
-            "Select the paired local core first"
-        );
-        runtime_operation(&state, &config.paths.larp_exe, false, |dir| {
+        ensure!(paired_core(&config.paths.larp_exe, &expected), "Select ViceMeridianCore.exe beside this launcher first.");
+        runtime_operation(&state, &expected, false, |dir| {
             let _gate = updater::begin_file_transaction()?;
             if let Some(src) = source {
                 install(dir, &src)?;
