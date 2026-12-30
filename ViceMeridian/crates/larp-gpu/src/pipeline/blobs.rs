@@ -723,6 +723,22 @@ impl Counts {
 
 static COUNTS: Counts = Counts::new();
 
+// MoreLarp AMD cfcd952b: a device or memory failure does not establish
+// that a driver rejected the payload. Keep it indexed during the retry.
+fn transient_load_failure(code: windows::core::HRESULT) -> bool {
+    matches!(code.0 as u32, 0x8007_000E | 0x887A_0005 | 0x887A_0006 | 0x887A_0007 | 0x887A_0020)
+}
+
+#[test]
+fn transient_failures_preserve_cached_pipelines() {
+    for code in [0x8007_000Eu32, 0x887A_0005, 0x887A_0006, 0x887A_0007, 0x887A_0020] {
+        assert!(transient_load_failure(windows::core::HRESULT(code as i32)));
+    }
+    for code in [0x8007_0057u32, 0x887E_0001, 0x887E_0002] {
+        assert!(!transient_load_failure(windows::core::HRESULT(code as i32)));
+    }
+}
+
 /// Blobs the host refused at creation, by result code.
 static REFUSED: Mutex<BTreeMap<i32, u64>> = Mutex::new(BTreeMap::new());
 
@@ -788,6 +804,9 @@ pub(super) fn pipeline(
                         )
                     });
                     return Ok(pso);
+                }
+                Err(e) if transient_load_failure(e.code()) => {
+                    (format!("device could not load the cached pipeline: {e}"), false)
                 }
                 Err(e) => {
                     if matches!(source, BlobSource::Disk) && crate::meridian::enabled("LARP_VM_PSO_RETRY") {
@@ -1342,13 +1361,30 @@ fn flush(limit: Duration) {
     );
 }
 
-/// The counts' line, said `at` a save of the list, the end, or the
-/// diagnostics report.
+// MoreLarp AMD cfcd952b: distinguish incompatible hosts in the cache report.
+fn refusal_reason(code: i32) -> &'static str {
+    match code as u32 {
+        0x887E_0001 => "adapter changed",
+        0x887E_0002 => "driver changed",
+        _ => "other",
+    }
+}
+
+#[test]
+fn cache_refusal_diagnostics_distinguish_driver_and_adapter() {
+    assert_eq!(refusal_reason(0x887E_0001u32 as i32), "adapter changed");
+    assert_eq!(refusal_reason(0x887E_0002u32 as i32), "driver changed");
+    assert_eq!(refusal_reason(0x8007_0057u32 as i32), "other");
+}
+
+/// The counts' line at a save, shutdown or diagnostics report.
 fn say(at: &str) {
     let refused = {
         let refused = REFUSED.lock().unwrap_or_else(|e| e.into_inner());
         let n: u64 = refused.values().sum();
-        let codes: Vec<String> = refused.iter().map(|(code, n)| format!("{n} with {:#x}", *code as u32)).collect();
+        let codes: Vec<String> = refused.iter()
+            .map(|(&code, n)| format!("{n} with {:#x} ({})", code as u32, refusal_reason(code)))
+            .collect();
         if codes.is_empty() { "0".to_owned() } else { format!("{n} ({})", codes.join(", ")) }
     };
     let by_kind = |timed: &[Timed; 3]| {

@@ -3299,6 +3299,23 @@ impl HostHeap {
                 }
             }
             let later = !for_draw && (view.is_buffer() || waiting.is_some());
+            if later && by == By::Write && view.is_buffer() && crate::shadow::ahead::accepting() {
+                // Only copy numeric hints. Never send descriptor or resource pointers.
+                let hint = match &view {
+                    &View::Constant(address, size) => Some((address, u64::from(size))),
+                    View::Placed(_, resource, desc) if resource[0] == 1 => Some((
+                        u64::from(desc[10]) | u64::from(desc[11]) << 32,
+                        u64::from(resource[4]) | u64::from(resource[5]) << 32,
+                    )),
+                    View::Shader(r, Some(_)) | View::Unordered(r, _, Some(_))
+                        if crate::resource::host_resource(*r as crate::object::This).is_none() =>
+                        buffer_extent(&view),
+                    _ => None,
+                };
+                if let Some((address, len)) = hint {
+                    crate::shadow::ahead::written(address, len);
+                }
+            }
             let sampler_slot = self.sampler_made.get(index as usize);
             if let Some(slot) = sampler_slot {
                 slot.store(0, std::sync::atomic::Ordering::Relaxed);

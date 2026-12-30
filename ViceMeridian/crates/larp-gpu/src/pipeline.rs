@@ -2417,6 +2417,18 @@ fn pipeline<'a>(this: This) -> &'a Pipeline {
     unsafe { &*this.cast::<Pipeline>() }
 }
 
+/// Called only for an object retained by the front recording.
+pub(crate) fn prefetch_draw(this: This) {
+    // SAFETY: the front holds its COM reference until handover.
+    if this.is_null() || unsafe { (*this).table() } != FUNCTIONS.0.as_ptr() {
+        return;
+    }
+    let p = pipeline(this);
+    if !p.builder && !p.skipped {
+        make::prefetch_draw(&p.host);
+    }
+}
+
 /// List method: logs each pipeline's shaders the first time a list binds
 /// it, so a run lists the shaders its frames need first.
 pub(crate) fn bound(this: This) {

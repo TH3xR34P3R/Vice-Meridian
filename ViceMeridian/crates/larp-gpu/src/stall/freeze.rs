@@ -71,11 +71,11 @@ impl Freeze {
     /// A wait counts from the frame's beginning at the earliest, `frame` ms ago.
     fn slots(&mut self, slots: &[Slot], now: u64, frame: u64) {
         for s in slots {
-            let (thread, noted) = (s.thread.load(Relaxed), s.what.load(Relaxed));
-            let ms = now.saturating_sub(s.since.load(Relaxed)).min(frame);
+            let Some((noted, _, since)) = s.snapshot() else { continue };
+            let thread = s.thread.load(Relaxed);
+            let ms = now.saturating_sub(since).min(frame);
             let what = Doing::from(noted);
-            // (Noted anew in between: the time may be another wait's.)
-            if matches!(what, Doing::Nothing | Doing::Idle) || s.what.load(Relaxed) != noted {
+            if matches!(what, Doing::Nothing | Doing::Idle) {
                 continue;
             }
             match self.waits.iter_mut().find(|w| (w.0, w.1) == (thread, what)) {
@@ -144,6 +144,16 @@ impl Freeze {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn incomplete_notes_never_become_long_waits() {
+        let s = Slot::free();
+        s.set(3, 4, 5000);
+        assert_eq!(s.snapshot(), Some((3, 4, 5000)));
+        s.revision.store(3, Relaxed);
+        s.since.store(0, Relaxed);
+        assert_eq!(s.snapshot(), None);
+    }
 
     #[test]
     fn a_late_frame_keeps_the_longest_of_each_wait_by_thread() {

@@ -174,6 +174,8 @@ pub(crate) struct HostPolicy {
     pub compute_run_limit: u32,
     pub adaptive_driver_cache: bool,
     pub skip_amd_glass_prepass: bool,
+    skip_lamp: bool,
+    intel_compiler_trial: bool,
     glass_setting: &'static str,
     pub compiler_guard: bool,
     pub pipeline_worker_cap: Option<usize>,
@@ -269,6 +271,8 @@ impl HostPolicy {
                 0
             },
             adaptive_driver_cache: native_nvidia,
+            skip_lamp: amd && read("LARP_AMD_LAMP_FIX").as_deref() == Ok("1"),
+            intel_compiler_trial: vendor == Vendor::Intel && read("LARP_INTEL_COMPILER_LIMIT").as_deref() == Ok("1"),
             skip_amd_glass_prepass: amd && !glass.unwrap_or(family == GpuFamily::Rdna3),
             glass_setting,
             compiler_guard: cfg!(all(windows, target_env = "msvc", target_arch = "x86_64"))
@@ -330,6 +334,21 @@ impl HostPolicy {
         umd: impl FnOnce() -> Option<u64>,
     ) -> Self {
         Self::detect(vendor, device, name, wine, umd, |_| Err(VarError::NotPresent))
+    }
+
+    pub(crate) fn skip_lamp(&self, hash: &str) -> bool {
+        self.skip_lamp && hash.eq_ignore_ascii_case("3f1c61d954b46f31")
+    }
+
+    // Mandy 24960c01. Restrict automatic concurrency only on opted-in Intel adapters.
+    pub(crate) fn compiler_limit(&self, ram: Option<u64>, dedicated: impl FnOnce() -> u64) -> Option<usize> {
+        if !self.intel_compiler_trial { return self.pipeline_worker_cap; }
+        Some(match ram {
+            _ if dedicated() < (1 << 30) => 2,
+            Some(gb) if gb <= 16 => 3,
+            Some(gb) if gb <= 24 => 4,
+            _ => 6,
+        })
     }
 
     pub(crate) fn skip_glass(&self, hash: &str) -> bool {
@@ -1723,3 +1742,44 @@ mod tests {
         assert!(exceptions.is_empty(), "stale policy exceptions: {exceptions:?}");
     }
 }
+
+#[test]
+fn r125_vendor_trials_are_independent() {
+    for vendor in [Vendor::Nvidia, Vendor::Intel, Vendor::Amd] {
+        for enabled in [false, true] {
+            let p = HostPolicy::detect(vendor, 0, "", false, || None, |key| {
+                if enabled && matches!(key, "LARP_AMD_LAMP_FIX" | "LARP_INTEL_COMPILER_LIMIT") {
+                    Ok("1".into())
+                } else { Err(VarError::NotPresent) }
+            });
+            assert_eq!(p.skip_lamp("3F1C61D954B46F31"), enabled && vendor == Vendor::Amd);
+            assert!(!p.skip_lamp("3F1C61D954B46F30"));
+            if enabled && vendor == Vendor::Intel {
+                for (gb, limit) in [(16,3),(24,4),(32,6)] {
+                    assert_eq!(p.compiler_limit(Some(gb), || 8 << 30), Some(limit));
+                }
+                assert_eq!(p.compiler_limit(Some(32), || 0), Some(2));
+            } else {
+                assert_eq!(p.compiler_limit(None, || unreachable!()), p.pipeline_worker_cap);
+            }
+        }
+    }
+}
+
+// Count only valid camera frames, never load screens. No delay for DLSS.
+pub(crate) fn fsr_warm_frames(vendor: crate::vendor::Vendor, setting: Option<&str>) -> u32 {
+
+    if matches!(vendor, Vendor::Amd | Vendor::Intel) {
+        setting.and_then(|s| s.parse::<u32>().ok()).unwrap_or(0).min(120)
+    } else { 0 }
+}
+
+#[test]
+fn r117_fsr_warm_frames() {
+    use crate::vendor::Vendor::*;
+    assert_eq!(fsr_warm_frames(Nvidia, Some("8")), 0);
+    assert_eq!(fsr_warm_frames(Amd, Some("8")), 8);
+    assert_eq!(fsr_warm_frames(Intel, Some("200")), 120);
+    assert_eq!(fsr_warm_frames(Amd, None), 0);
+}
+

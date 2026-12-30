@@ -730,6 +730,13 @@ impl Drop for Live {
 /// enters and leaves the log as a unit.
 static SEQ: Apart<AtomicU64> = Apart(AtomicU64::new(0));
 static CHANGES: Mutex<VecDeque<(u64, u64, u64)>> = Mutex::new(VecDeque::new());
+mod recent;
+static RECENT: recent::Recent = recent::Recent::new();
+
+fn recent_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("MERIDIAN_RECENT_CHANGES").as_deref() == Some(std::ffi::OsStr::new("1")))
+}
 
 /// Buffer-only readers need no cache-line traffic from texture streaming.
 /// Adapted from recompdev/tequila 49973e7 (GPL-3.0), larp-more-better
@@ -882,6 +889,16 @@ fn invalidate(ranges: impl Iterator<Item = (u64, u64)> + Clone, buffer: bool) {
         // itself: a making that began after this count saw the change.)
         let seq = SEQ.fetch_add(1, SeqCst) + 1;
         record_changes(&mut log, seq, ranges.clone());
+        if recent_enabled() {
+            // Only cache complete, single-range batches. A missing stamp always
+            // sends readers back to the authoritative batch-aware log.
+            let mut tail = log.iter().rev();
+            if let Some(&(id, start, end)) = tail.next()
+                && id == seq && tail.next().is_none_or(|c| c.0 != seq)
+            {
+                RECENT.publish(seq, start, end);
+            }
+        }
     }
     // The kept views whose range it meets: their entries answer no more.
     // (After the count: a making that does not find this here sees it in
@@ -1012,6 +1029,9 @@ pub(crate) fn changes_in(after: u64, upto: u64) -> Option<Vec<(u64, u64)>> {
     if upto <= after {
         return Some(Vec::new());
     }
+    if recent_enabled() && let Some(ranges) = RECENT.changes(after, upto) {
+        return Some(ranges);
+    }
     let log = CHANGES.lock().unwrap_or_else(|e| e.into_inner());
     if log.front()?.0 > after + 1 || log.back()?.0 < upto {
         return None;
@@ -1035,6 +1055,11 @@ pub(crate) type Answer<'a> = ((&'a Arc<crate::shadow::Shadow>, u64, u64), u64, (
 /// Whether a change told after `stamp` met `[start, end)`; true too if the
 /// log no longer has them all.
 pub(crate) fn met_since(stamp: u64, (start, end): (u64, u64)) -> bool {
+    if recent_enabled() {
+        let upto = seq();
+        if stamp == upto { return false; }
+        if let Some(found) = RECENT.overlaps(stamp, upto, start, end) { return found; }
+    }
     let log = CHANGES.lock().unwrap_or_else(|e| e.into_inner());
     met_in(&log, stamp, (start, end))
 }

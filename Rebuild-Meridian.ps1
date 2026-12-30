@@ -14,14 +14,15 @@ $env:LIB="$vc\lib\x64;$lib\ucrt\x64;$lib\um\x64"
 $env:CARGO_HOME="$root\cargo"
 $env:CARGO_TARGET_DIR="$root\target"
 Set-Location $src
-$env:VODKA_BUILD_ID='meridian-r117-local-'+(Get-FileHash "$src\crates\larp-gpu\src\heap_parallel.rs").Hash.Substring(0,10)+(Get-FileHash "$src\crates\larp-gpu\src\host.rs").Hash.Substring(0,6)
+$env:VODKA_BUILD_ID='meridian-r125-test-'+(Get-FileHash "$src\crates\larp-gpu\src\mips\maintenance.rs").Hash.Substring(0,12)
 Remove-Item Env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS -ErrorAction SilentlyContinue
 if(Test-Path "$root\emit.rs"){
  rustc --edition=2021 "$root\emit.rs" -o "$root\emit.exe"
  if($LASTEXITCODE){throw 'Compiler helper failed'}
  $env:RUSTC_WRAPPER="$root\emit.exe"
 }
-$env:RUSTFLAGS='-C target-cpu=x86-64-v3'
+$remap=@("--remap-path-prefix=$root=/build/meridian","--remap-path-prefix=$($root.Replace('\','/'))=/build/meridian")
+$env:CARGO_ENCODED_RUSTFLAGS=(@("-C","target-cpu=x86-64-v3") + $remap) -join [char]31
 $env:DXC="$root\sdk\c\bin\10.0.26100.0\x64\dxc.exe"
 $env:CARGO_TARGET_DIR="$root\meridian-target"
 cargo build --release --locked --offline -p larp --target x86_64-pc-windows-msvc
@@ -36,7 +37,7 @@ if(!$s.Contains('include_str!("meridian.sha256")')){throw 'Check launcher build 
 [IO.File]::WriteAllText("$src\launcher\src-tauri\src\meridian.sha256",$new)
 $env:CARGO_TARGET_DIR="$root\launcher-target"
 $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS='16'
-Remove-Item Env:RUSTFLAGS
+$env:CARGO_ENCODED_RUSTFLAGS=$remap -join [char]31
 Remove-Item Env:RUSTC_WRAPPER -ErrorAction SilentlyContinue
 cargo build --offline --release --locked -j 6
 if($LASTEXITCODE){throw 'Launcher build failed'}

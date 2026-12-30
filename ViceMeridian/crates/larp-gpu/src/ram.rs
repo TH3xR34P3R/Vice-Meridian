@@ -179,6 +179,7 @@ pub(crate) fn giving() -> bool {
 /// Once a second, with the second's shared sample: asks for the driver
 /// cache's pages first, and says whether the layer's own reserves go too.
 pub(crate) fn second(low: bool, headroom: Option<(u64, u64)>) -> bool {
+    crate::mips::size_read_pool(low, headroom);
     static STATE: Mutex<(Relief, Said)> = Mutex::new((
         Relief { level: Level::Normal, seconds: 0, cache_first: false },
         Said { level: Level::Normal, at: None },

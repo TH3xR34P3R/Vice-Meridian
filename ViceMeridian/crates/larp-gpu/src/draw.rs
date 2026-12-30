@@ -2364,6 +2364,13 @@ struct FlatBundleCache {
 }
 
 impl FlatBundleCache {
+    // Clancy be58bbea, engine/threads.rs. Distribute strided slot keys
+    // across the power-of-two table. Full comparisons still decide hits.
+    #[inline]
+    fn bucket(hash: u64, len: usize) -> usize {
+        debug_assert!(len.is_power_of_two() && len > 1);
+        (hash.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> (64 - len.ilog2())) as usize
+    }
     fn clear(&mut self) {
         self.pool.clear();
         self.copies.clear();
@@ -2396,7 +2403,7 @@ impl FlatBundleCache {
             return None;
         }
         let mask = self.buckets.len() - 1;
-        let mut i = hash as usize & mask;
+        let mut i = Self::bucket(hash, self.buckets.len());
         while self.buckets[i].0 == self.generation {
             let idx = self.buckets[i].1;
             let c = self.copies[idx];
@@ -2421,7 +2428,7 @@ impl FlatBundleCache {
 
     fn place(&mut self, idx: usize) {
         let mask = self.buckets.len() - 1;
-        let mut i = self.copies[idx].hash as usize & mask;
+        let mut i = Self::bucket(self.copies[idx].hash, self.buckets.len());
         while self.buckets[i].0 == self.generation {
             i = (i + 1) & mask;
         }
@@ -4651,6 +4658,23 @@ impl TransientTableCache {
 
     #[inline]
     fn hash(layout: u64, count: u32, entries: &[u32], records: &[[u64; 4]]) -> u64 {
+        // Parallelize the table fingerprint. Lookup still checks every
+        // descriptor, the layout, stage bounds and resource lifetime.
+        static FAST: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if entries.len() >= 4 && *FAST.get_or_init(|| std::env::var("MERIDIAN_TABLE_LANES").as_deref() == Ok("1")) {
+            const P: u64 = 0x9e37_79b9_7f4a_7c15;
+            let mut lanes = [layout, u64::from(count), P, !P];
+            for (&entry, record) in entries.iter().zip(records) {
+                lanes[0] = (lanes[0] ^ record[0]).wrapping_mul(P);
+                lanes[1] = (lanes[1] ^ record[1]).wrapping_mul(P);
+                lanes[2] = (lanes[2] ^ record[2]).wrapping_mul(P);
+                lanes[3] = (lanes[3] ^ record[3]).wrapping_mul(P);
+                lanes[0] = lanes[0].wrapping_add(u64::from(entry & TABLE_SHAPE));
+            }
+            let h = lanes[0] ^ lanes[1].rotate_left(13) ^ lanes[2].rotate_left(29) ^ lanes[3].rotate_left(47);
+            let mixed = (h ^ (h >> 32)).wrapping_mul(P);
+            return mixed ^ (mixed >> 32);
+        }
         let mut h = layout ^ u64::from(count);
         for (&entry, record) in entries.iter().zip(records) {
             for word in [u64::from(entry & TABLE_SHAPE), record[0], record[1], record[2], record[3]] {

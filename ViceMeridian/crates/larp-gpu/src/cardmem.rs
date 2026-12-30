@@ -2002,3 +2002,12 @@ mod tests {
         assert_eq!(p.bounces, 1);
     }
 }
+
+// Use the last sample without blocking a submission on DXGI or its sampling lock.
+pub(crate) fn room_for_returning_textures() -> bool {
+    let Some((at, f)) = LOOK.try_lock().ok().and_then(|l| l.at.zip(l.figures)) else {
+        return false;
+    };
+    at.elapsed() < std::time::Duration::from_secs(1) && pressure_level() == 0
+        && f.target().saturating_sub(f.used) >= 128 << 20
+}

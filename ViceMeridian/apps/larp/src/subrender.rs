@@ -6781,7 +6781,28 @@ fn resolve_workers(asked: Option<&str>, most: usize, logical_frame_threads: usiz
 /// effective title/frame processor pool.
 fn asked(most: usize) -> Option<usize> {
     let logical = larp_hle::modules::placement::effective_frame_threads();
-    resolve_workers(std::env::var("LARP_SUBRENDER_WORKERS").ok().as_deref(), most, logical)
+    let explicit = std::env::var("LARP_SUBRENDER_WORKERS").ok();
+    let limited = std::env::var("LARP_RECORDING_CAP").as_deref() == Ok("1");
+    recording_workers(explicit.as_deref(), most, logical, limited)
+}
+
+// Polka 18f2cd5c: keep six recording threads through 16 logical
+// processors, sharing the pool with the list translators.
+fn recording_workers(explicit: Option<&str>, most: usize, logical: usize, limited: bool) -> Option<usize> {
+    if limited && explicit.is_none() && logical <= 16 {
+        return (most > BUILT).then_some(BUILT + 1);
+    }
+    resolve_workers(explicit, most, logical)
+}
+
+#[test]
+fn recording_cap_respects_explicit_counts_and_small_tables() {
+    assert_eq!(recording_workers(None, 8, 14, true), Some(6));
+    assert_eq!(recording_workers(None, 8, 16, true), Some(6));
+    assert_eq!(recording_workers(None, 8, 16, false), Some(8));
+    assert_eq!(recording_workers(None, 8, 18, true), Some(8));
+    assert_eq!(recording_workers(Some("7"), 8, 16, true), Some(7));
+    assert_eq!(recording_workers(None, 5, 16, true), None);
 }
 
 /// Gives the title in the image at `base` the recording threads

@@ -2293,8 +2293,9 @@ fn sweep() {
     crate::ownedslab::sweep();
     trim_idle_bind_spares();
     let finished = finished();
-    crate::shadow::trim_uploads(finished, now);
-    crate::heapfeed::trim_uploads(finished, now);
+    let idle_ms = crate::staging::sweep_idle_ms();
+    crate::shadow::trim_uploads(finished, now, idle_ms);
+    crate::heapfeed::trim_uploads(finished, now, idle_ms);
 }
 
 /// Detach completed leases while the pool is locked. The native allocator

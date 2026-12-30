@@ -5,6 +5,19 @@ fn setting(line: &str) -> Option<(&'static str, String)> {
     let (key, raw) = line.trim_start_matches('\u{feff}').split_once('=')?;
     let value = raw.trim();
     let (key, maximum) = match key.trim() {
+        "idle_low" => ("LARP_RESIDENCY_IDLE_LOW", 1),
+        "mips_work_budget" => ("LARP_MIPS_WORK_BUDGET", 1),
+        "amd_lamp_fix" => ("LARP_AMD_LAMP_FIX", 1),
+        "intel_compiler_limit" => ("LARP_INTEL_COMPILER_LIMIT", 1),
+        "mips_paced" => ("LARP_MIPS_PACED", 1),
+        "buffer_ahead" => ("LARP_BUFFER_AHEAD", 1),
+        "recent_changes" => ("MERIDIAN_RECENT_CHANGES", 1),
+        "table_lanes" => ("MERIDIAN_TABLE_LANES", 1),
+        "adaptive_staging" => ("LARP_ADAPTIVE_STAGING", 1),
+        "paced_heap_scans" => ("LARP_PACED_HEAP_SCANS", 1),
+        "draw_prefetch" => ("LARP_DRAW_PREFETCH", 1),
+        "confirmed_reflex" => ("LARP_CONFIRMED_REFLEX", 1),
+        "recording_cap" => ("LARP_RECORDING_CAP", 1),
         "adaptive_room" => ("LARP_VM_ADAPTIVE_ROOM", 1),
         "fsr_warm" => ("LARP_VM_FSR_WARM", 120),
         "multi_source" => ("LARP_VM_MULTI_SOURCE", 1),
@@ -175,6 +188,15 @@ mod tests {
         assert_eq!(setting("vram_reserve_mb=2048").unwrap().1, "2048");
         assert_eq!(setting("pipeline_wait_ms=100").unwrap().1, "100");
     }
+    #[test]
+    fn city_settings_accept_only_boolean_values() {
+        for key in ["idle_low", "mips_work_budget", "amd_lamp_fix", "intel_compiler_limit", "mips_paced", "buffer_ahead", "recent_changes", "table_lanes", "adaptive_staging", "paced_heap_scans", "draw_prefetch", "confirmed_reflex", "recording_cap"] {
+            assert_eq!(setting(&format!("{key}=1")).unwrap().1, "1");
+            assert_eq!(setting(&format!("{key}=0")).unwrap().1, "0");
+            assert!(setting(&format!("{key}=2")).is_none());
+        }
+    }
+
     #[test]
     fn tuning_respects_external_overrides() {
         let mut child = Command::new("fixture");

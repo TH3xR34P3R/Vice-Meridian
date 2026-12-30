@@ -1,13 +1,21 @@
 # Vice Meridian
 
-**R1.17 · Windows x64 (x86-64-v3) · VODKA 0.9.2 lineage · Classic D3D12 renderer**
+**R1.25 · Windows x64 (x86-64-v3) · VODKA 0.9.2 lineage · Classic D3D12 renderer**
 
 Vice Meridian is a personal Windows fork built around long gameplay sessions and high-speed driving into Vice City. The main goals are consistent frame delivery, timely road texture loading and compatibility with existing saves, ReShade and frame generation.
 
-[Screenshots](#screenshots) · [Release history](#release-history) · [Upstream credits](#upstream-credits) · [R1.17 settings](#r117-settings) · [Drive results](#drive-results) · [Build instructions](BUILD.md)
+[Screenshots](#screenshots) · [Release history](#release-history) · [Upstream credits](#upstream-credits) · [R1.25 settings](#r125-settings) · [Drive results](#drive-results) · [Build instructions](BUILD.md)
 
 > [!WARNING]
 > **Hurricane mission** — Before starting this mission, turn off **Settings → Game → Fixes → Dynamic Weather Fix** and restart the game. Leaving it enabled can block progression. You can turn it back on afterwards. Rain Fix is independent and can stay on.
+
+## R1.25 downloads
+
+[Full ZIP](https://github.com/TH3xR34P3R/Vice-Meridian/releases/download/R1.25/Vice-Meridian-R1.25-full.zip) · [Update ZIP](https://github.com/TH3xR34P3R/Vice-Meridian/releases/download/R1.25/Vice-Meridian-R1.25-update.zip) · [Source and SHA-256 checksums](https://github.com/TH3xR34P3R/Vice-Meridian/releases/tag/R1.25)
+
+R1.25 targets long frames while driving into dense city areas. It keeps the existing resolution, ray tracing, texture quality and frame generation settings. The changes since R1.17 are listed in the [release history](#release-history). No matched R1.25 drive result is available yet.
+
+After installing, open **System → Health** and look for **Build · R1.25 test**. The launcher checks the selected core against its embedded SHA-256. If the badge says **Previous** or **Unknown**, check **System → Runtimes → Core folder** and restore both executables from the same ZIP.
 
 ## Optional neural rendering
 
@@ -38,8 +46,8 @@ Follow the [ReShade and RenoDX installation guide](RESHADE.md) for the required 
 
 ## Using this build
 
-- **First installation** — Download [R1.17 Full](https://github.com/TH3xR34P3R/Vice-Meridian/releases/download/R1.17/Vice-Meridian-R1.17-full.zip) and extract the entire ZIP into an empty folder. Keep `shader-replace` beside `ViceMeridianCore.exe`. Select your game folder, then install or verify Agility and SDL3 under **System → Runtimes**.
-- **Updating an existing installation** — Close the game and launcher, back up your folder and any customised `Meridian-Performance.ini`, then extract the matching update over it. Replace both executables together. Full and Update include the matching shader pack. Back up custom shaders before extraction. If you have an incompatible pack, move the old folder aside first. Clear any stale shader folder override under **Settings → Advanced → Overrides** to use the included pack. Check the core verification badge before playing.
+- **First installation** — Download [R1.25 Full](https://github.com/TH3xR34P3R/Vice-Meridian/releases/download/R1.25/Vice-Meridian-R1.25-full.zip) and extract the entire ZIP into an empty folder. Keep `shader-replace` beside `ViceMeridianCore.exe`. Select your game folder, then install or verify Agility and SDL3 under **System → Runtimes**.
+- **Updating an existing installation** — Close the game and launcher, back up your folder and any customised `Meridian-Performance.ini`, then extract [R1.25 Update](https://github.com/TH3xR34P3R/Vice-Meridian/releases/download/R1.25/Vice-Meridian-R1.25-update.zip) over it. Replace both executables together. Full and Update include the matching shader pack. Back up custom shaders before extraction. If you have an incompatible pack, move the old folder aside first. Clear any stale shader folder override under **Settings → Advanced → Overrides** to use the included pack. Check the core verification badge before playing.
 - **Building from Git** — Start with [BUILD.md](BUILD.md). This is a filtered source snapshot. The offline toolchain, VIrage build archive, runtime DLLs and game files must be supplied separately. For a local build, use the shader pack from the matching compiled ZIP. The update ZIP alone cannot provision a fresh installation.
 - **Managing updates** — The launcher and core use manual ZIP updates. Optional components have separate installation and repair controls.
 - **Save migration** — The launcher can import older save trees, including compatible VODKA saves. The [importer](ViceMeridian/launcher/src-tauri/src/save_import.rs) stages the incoming tree on the destination volume and rolls back if the final rename fails. Keep a separate backup.
@@ -69,13 +77,20 @@ The first Git commit here captures the R1.17 source. This history reconstructs t
 | **R1.15** | Added queue activity estimates for general mission drives. Switched emphasis from one repeatable highway route to longer sessions with changing traffic and workloads. |
 | **R1.16** | Added reuse when indexed indirect work returns to a compatible source and guarded frame-generation history recovery in slower city scenes. Separated runtime prerequisites from the filtered update and source packages. |
 | **R1.17** | Added adaptive memory headroom, AMD/Intel FSR presenter warm-up, a positive-infinity clamp for raw reflections and cached memory context in device-loss reports. Retained the R1.16 pacing and quality configuration. |
+| **R1.18–R1.19** | Added pipeline cache recovery and separate diagnostics for driver and adapter mismatches. Transient memory or device errors retain cache entries for retry. Introduced switches for upload buffer reuse, texture heap scan pacing, pipeline prefetch, Reflex pacing and command recording limits. |
+| **R1.20** | Enabled those five switches. Reflex uses the confirmed generation multiplier. Automatic recording is capped at six workers on systems with up to 16 logical processors. Added a bounded history of descriptor changes and parallel table fingerprinting to reduce repeated CPU work. |
+| **R1.21** | Improved descriptor lookup for strided keys and batched large ordered passes. Reused retired upload slabs, kept texture conversion scratch buffers longer when VRAM allows and made stall diagnostics sample consistent wait states. |
+| **R1.22** | Corrected the Ultra GI mirror atlas on supported builds while keeping 8-pixel probe spacing. Unknown and truncated tables are left alone. |
+| **R1.23** | Added background preparation of empty GPU buffers. The drawing thread still validates the resource and performs the first upload. Preparation pauses under memory pressure and falls back to normal allocation on a miss. |
+| **R1.24** | Paced texture upgrades, coalesced changed 4 KiB ranges, reused frame generation inputs across picture sizes and adjusted read-buffer retention to available memory. Health now shows the selected core build. Runtimes puts the core folder first. Fixed stale verification and diagnostics labels. |
+| **R1.25** | Added priority recovery for returning textures and a time budget for background texture relocation. Verified secondary mip bias handling. Added opt-in AMD lighting and Intel compiler trials for issue reports. |
 
 ## Launcher and in-game features
 
 | Area | What is available |
 | --- | --- |
 | Interface | Synthwave launcher, icon, startup artwork and matching native overlays. Release identity is checked locally. Dead community links and the discontinued launcher update flow were removed. |
-| Runtime management | [Runtime inventory](ViceMeridian/launcher/src-tauri/src/runtimes.rs), integrity checks, repair controls and local configuration. Historical packages targeted ReShade 6.9.1.2251 and Universal MFG-Unlocker 1.8.1.72. The filtered R1.17 update leaves installed DLLs in place. |
+| Runtime management | [Runtime inventory](ViceMeridian/launcher/src-tauri/src/runtimes.rs), integrity checks, repair controls and local configuration. Historical packages targeted ReShade 6.9.1.2251 and Universal MFG-Unlocker 1.8.1.72. The filtered R1.25 update leaves installed DLLs in place. |
 | Neural rendering | [RenoDX integration](ViceMeridian/launcher/src-tauri/src/reno.rs) manages ReShade-side settings such as chained history, pass count, intensity, colour and structure. The setup separates neural rendering from the MFG unlock controls. Availability depends on installed components. |
 | Widescreen | [VM-Title.fx](ViceMeridian/portable/reshade-shaders/Shaders/VM-Title.fx) handles the Player screen and recognised loading artwork. With ReShade, its headers and ultrawide enabled, use `loading_art = fit` in `ultrawide/uw-options.ini`. It preserves the centre and stretches the outer edges. New scenes can use the same detection logic. |
 | Performance | **F9** cycles performance views. The expanded view reports base frame timings, waits, draws and resource activity. **System → Benchmark** uses [VIrage 0.7.3](ViceMeridian/launcher/src-tauri/src/benchmark.rs) in a provisioned build. |
@@ -102,11 +117,29 @@ This table distinguishes source-level ports, adaptations and existing equivalent
 | **kGierek, Enlil and KetcappDev** | Separate [free-roam rain fix](ViceMeridian/apps/larp/src/rain.rs). |
 | **VIrage, ReShade, RenoDX and Universal MFG-Unlocker** | Benchmark and optional graphics integrations. These projects have their own runtime requirements and terms. See [component notices](licenses) and [build prerequisites](BUILD.md). |
 
+### Contributions since R1.17
+
+| Upstream | Archived revisions | Contribution and Meridian implementation |
+| --- | --- | --- |
+| [MoreLarp AMD / MrcVnz](https://github.com/MrcVnz/morelarpvnz-amd) | [cfcd952b](https://github.com/MrcVnz/morelarpvnz-amd/commit/cfcd952beac9c7fc72a618487efe90cb9f4d0a84) | Adaptive staging buffer retention, pipeline prefetch, cache retries and rejection diagnostics. [staging.rs](ViceMeridian/crates/larp-gpu/src/staging.rs) · [make.rs](ViceMeridian/crates/larp-gpu/src/pipeline/make.rs) · [blobs.rs](ViceMeridian/crates/larp-gpu/src/pipeline/blobs.rs) |
+| [Tequila / recompdev](https://github.com/recompdev/tequila) | [dc9231d5](https://github.com/recompdev/tequila/commit/dc9231d5cbbde13a357e1c938f038ff3d7272c9a) | Background texture heap scan pacing. Meridian keeps its allocator page size. [scan.rs](ViceMeridian/crates/larp-gpu/src/mips/scan.rs) |
+| [Suspect / DKSus17](https://github.com/DKSus17/Suspect) | [ba759788](https://github.com/DKSus17/Suspect/commit/ba7597887d70d3b3f4165119ef4e36ba1ed0909f), [25ca103d](https://github.com/DKSus17/Suspect/commit/25ca103d50972ad54d207c3a1b63c377ba34d807) | Confirmed frame generation multiplier for Reflex. The later RAM cache work informed read-buffer reuse, without retaining texture content. [dlssfg.rs](ViceMeridian/crates/larp-gpu/src/dlssfg.rs) · [reflex.rs](ViceMeridian/crates/larp-gpu/src/reflex.rs) · [mips.rs](ViceMeridian/crates/larp-gpu/src/mips.rs) |
+| [Polka / polka-port](https://github.com/polka-port/polka) | [18f2cd5c](https://github.com/polka-port/polka/commit/18f2cd5cf53263dee754288621d993ffb432e33b), [b5e9aef1](https://github.com/polka-port/polka/commit/b5e9aef102347388d8ec53ba70f3ae266d94debe) | Recording worker limits and the memory-dependent grace period for conversion scratch buffers. [subrender.rs](ViceMeridian/apps/larp/src/subrender.rs) · [detile_gpu.rs](ViceMeridian/crates/larp-gpu/src/detile_gpu.rs) |
+| [Mandy / MandyFR (Leonida)](https://github.com/MandyFR/mandy) | [61d1db96](https://github.com/MandyFR/mandy/commit/61d1db9638d9ca1f2a49880dbb28321208d3737a), [385d5caf](https://github.com/MandyFR/mandy/commit/385d5caf7c019a0f91e3df61a41a77ec70a1849f), [24960c01](https://github.com/MandyFR/mandy/commit/24960c01012159e6ee9244e559afc89dbad79ba5) | Recent descriptor history, stable wait sampling, grouped texture upload pacing and the two opt-in GPU trials. [recent.rs](ViceMeridian/crates/larp-gpu/src/descriptor/stage/recent.rs) · [stall.rs](ViceMeridian/crates/larp-gpu/src/stall.rs) · [pace.rs](ViceMeridian/crates/larp-gpu/src/mips/pace.rs) · [vendor.rs](ViceMeridian/crates/larp-gpu/src/vendor.rs) |
+| [Clancy / ka1qux](https://github.com/ka1qux/clancy-larp) | [be58bbea](https://github.com/ka1qux/clancy-larp/commit/be58bbea25867892a8cbd88a30b77c8f3fa04c09), [a36e68db](https://github.com/ka1qux/clancy-larp/commit/a36e68dba2e2ed7c0cba3faa6d1ad01c003a9582), [9fd189ba](https://github.com/ka1qux/clancy-larp/commit/9fd189ba96c2d2d8a6c3b97c42e5a95c6597e95f) | Strided descriptor indexing, 4 KiB change tracking and residency priorities. Meridian coalesces existing page masks and avoids forced eviction. [draw.rs](ViceMeridian/crates/larp-gpu/src/draw.rs) · [shadow.rs](ViceMeridian/crates/larp-gpu/src/shadow.rs) · [idle.rs](ViceMeridian/crates/larp-gpu/src/resource/idle.rs) |
+| [LarpMoreBetter / larp-more-better](https://github.com/larp-more-better/larp-more-better) | [eb5ba056](https://github.com/larp-more-better/larp-more-better/commit/eb5ba05611369b495a6cdffde0dd7fe9fd794485) | Ultra GI mirror atlas correction and background buffer preparation. [gi_ultra.rs](ViceMeridian/apps/larp/src/gi_ultra.rs) · [ahead.rs](ViceMeridian/crates/larp-gpu/src/shadow/ahead.rs) |
+| [Darner / TrustNo1](https://git.gtahub.st/TrustNo1/Darner) | [87efae05](https://git.gtahub.st/TrustNo1/Darner/commit/87efae05ddd92f58d4bc775ec840533999052207) | Separate picture sizes informed reuse of depth and motion inputs in the classic renderer. [dlssfg.rs](ViceMeridian/crates/larp-gpu/src/dlssfg.rs) |
+| [Tequila UMA / neon-agi](https://github.com/neon-agi/tequila) | [ee00e8c3](https://github.com/neon-agi/tequila/commit/ee00e8c3c2040f96e2a3ad79d526cfda35aeb5ca) | Soft background relocation budget and secondary mip bias comparison. Meridian already handled finite secondary bias. [maintenance.rs](ViceMeridian/crates/larp-gpu/src/mips/maintenance.rs) · [sampler.rs](ViceMeridian/crates/larp-gpu/src/sampler.rs) |
+
+Mandy’s [native notice](https://github.com/MandyFR/mandy/blob/24960c01012159e6ee9244e559afc89dbad79ba5/native/NOTICE.md) credits Clancy / ka1qux `751ec939` for the AMD lamp prepass workaround. Its [compiler credits](https://github.com/MandyFR/mandy/blob/24960c01012159e6ee9244e559afc89dbad79ba5/docs/credits.md) trace the Intel limits to [Arc VI](https://git.gtahub.st/ArcVI/larp-on-arc) through [LarpCity](https://github.com/larpcity/larp/commit/daa8e617b). Both trials ship disabled.
+
+See the [revision notes](PROVENANCE.md) for the scope and limits of each adaptation.
+
 ### Renderer scope
 
-R1.17 uses the classic D3D12 renderer. Native bindless rendering, a replacement asynchronous compute path and path tracing are outside this release.
+R1.25 uses the classic D3D12 renderer. Native bindless rendering, a replacement asynchronous compute path and path tracing are outside this release.
 
-## R1.17 settings
+## R1.25 settings
 
 The [launcher defaults](ViceMeridian/launcher/src-tauri/src/process/environment.rs) apply to child processes on Windows. Launching the core directly bypasses them. Nonempty inherited overrides take priority over defaults. Explicit profile settings can also affect the final command.
 
@@ -128,6 +161,10 @@ LARP_HITCH_MS=100
 
 The [performance preset](Meridian-Performance.ini) is read through a [restricted setting map](ViceMeridian/launcher/src-tauri/src/process/meridian_performance.rs). Close the game and launcher before editing. Rename the preset to `Meridian-Performance.off` to compare without it. This leaves the launch defaults above in place.
 
+**Streaming and frame pacing.** With `mips_paced=1`, a soft 48 MiB upload allowance can defer finer detail for one frame when a complete texture is already visible. First loads stay immediate. With `mips_work_budget=1`, background relocation checks a 3 ms deadline between operations, extended to 6 ms under pressure. These are soft limits. With `idle_low=1`, eligible textures idle for 60 seconds receive lower priority. Returning textures receive high priority when there is at least 128 MiB of headroom below the reserved target and no pressure signal. This does not force GPU queue drains.
+
+**GPU issue trials.** Leave both switches at zero during normal play. On AMD, try `amd_lamp_fix=1` only for sparkling vehicle lamps. On Intel, try `intel_compiler_limit=1` for excessive compiler memory use. Explicit worker counts take precedence. Test one switch at a time and restore it to zero afterwards. [Report an issue](https://github.com/TH3xR34P3R/Vice-Meridian/issues) with the build, GPU, driver, reproduction steps and comparison. Remove personal paths and identifiers before sharing excerpts.
+
 **Memory policy.** After the first valid DXGI budget sample, R1.17 limits optional promotion and extra streaming growth for 12 seconds. A budget drop of at least 128 MiB pauses those optional paths for three seconds. Demand uploads remain available. The texture record pool change raises capacity from 40,000 to 60,000 records. These are record counts, not MiB.
 
 **Image stability.** The AMD and Intel FSR presenter waits eight valid camera frames at startup. This setting has no effect on NVIDIA DLSS FG. Raw RR reflection handling caps positive infinity at the maximum representable RGB9E5 value. Device-loss reports include the last cached memory sample when available.
@@ -135,10 +172,23 @@ The [performance preset](Meridian-Performance.ini) is read through a [restricted
 **Trials left off.** The preset uses standard batch widths, fixed descriptor splitting, normal texture recovery and Windows scheduling for driver workers. It adds no fixed extra VRAM reserve or optional wait override. The original 10,239 MB cap, forced kept-mip size and background compilation override are outside the portable defaults.
 
 <details>
-<summary>All 48 preset values and their process variables</summary>
+<summary>All 61 preset values and their process variables</summary>
 
 | Preset key | Value | Process variable |
 | --- | --- | --- |
+| `recent_changes` | `1` | `MERIDIAN_RECENT_CHANGES` |
+| `buffer_ahead` | `1` | `LARP_BUFFER_AHEAD` |
+| `mips_paced` | `1` | `LARP_MIPS_PACED` |
+| `idle_low` | `1` | `LARP_RESIDENCY_IDLE_LOW` |
+| `mips_work_budget` | `1` | `LARP_MIPS_WORK_BUDGET` |
+| `amd_lamp_fix` | `0` | `LARP_AMD_LAMP_FIX` |
+| `intel_compiler_limit` | `0` | `LARP_INTEL_COMPILER_LIMIT` |
+| `table_lanes` | `1` | `MERIDIAN_TABLE_LANES` |
+| `adaptive_staging` | `1` | `LARP_ADAPTIVE_STAGING` |
+| `paced_heap_scans` | `1` | `LARP_PACED_HEAP_SCANS` |
+| `draw_prefetch` | `1` | `LARP_DRAW_PREFETCH` |
+| `confirmed_reflex` | `1` | `LARP_CONFIRMED_REFLEX` |
+| `recording_cap` | `1` | `LARP_RECORDING_CAP` |
 | `parallel_preludes` | `1` | `LARP_PARALLEL_PRELUDES` |
 | `mt_pack` | `1` | `LARP_MT_PACK` |
 | `lean_submit` | `1` | `LARP_LEAN_SUBMIT` |

@@ -1064,6 +1064,33 @@ fn cold_skip_log(frames: f64) {
     );
 }
 
+// Clancy's 4 KiB granularity using Meridian's existing page mask.
+#[inline]
+fn dirty_runs(bits: u16) -> impl Iterator<Item = (usize, usize)> {
+    let mut remaining = u32::from(bits);
+    std::iter::from_fn(move || {
+        if remaining == 0 { return None; }
+        let first = remaining.trailing_zeros();
+        let end = first + (remaining >> first).trailing_ones();
+        remaining &= u32::MAX << end;
+        Some((first as usize, end as usize))
+    })
+}
+
+#[test]
+fn dirty_runs_exact_and_coalesced() {
+    for bits in 0..=u16::MAX {
+        let mut mask = 0u32;
+        let mut last = None;
+        for (first,end) in dirty_runs(bits) {
+            assert!(last.is_none_or(|prev| prev < first) && first < end && end <= 16);
+            mask |= (1u32 << end) - (1u32 << first);
+            last = Some(end);
+        }
+        assert_eq!(mask, u32::from(bits));
+    }
+}
+
 // A single contiguous span is common even when many pages changed.
 type CopyRuns = smallvec::SmallVec<[(usize, usize); 4]>;
 
@@ -1109,7 +1136,7 @@ fn plan_stale_spans(
     marks: Option<&[(usize, u64)]>,
 ) -> StalePlan {
     const KERNEL_PAGE: usize = 4096;
-    const SUB_PAGES: usize = PAGE / KERNEL_PAGE;
+
     let base = start / PAGE;
     let end = start + len;
     let pages = base..base + copied.len();
@@ -1172,16 +1199,7 @@ fn plan_stale_spans(
                     if let Some(first) = run.take() {
                         push_contiguous_run(&mut runs, (first * PAGE).max(from), (page * PAGE).min(to));
                     }
-                    let mut k = 0usize;
-                    while k < SUB_PAGES {
-                        if bits & (1 << k) == 0 {
-                            k += 1;
-                            continue;
-                        }
-                        let k_start = k;
-                        while k < SUB_PAGES && (bits & (1 << k)) != 0 {
-                            k += 1;
-                        }
+                    for (k_start,k) in dirty_runs(bits) {
                         let sub_from = (page * PAGE + k_start * KERNEL_PAGE).max(from);
                         let sub_to = (page * PAGE + k * KERNEL_PAGE).min(to);
                         push_contiguous_run(&mut runs, sub_from, sub_to);
@@ -1223,7 +1241,7 @@ fn plan_stale_piece_spans(
     subs: &[(usize, u64, u64, u16)],
 ) -> (CopyRuns, Vec<(usize, usize, bool)>) {
     const KERNEL_PAGE: usize = 4096;
-    const SUB_PAGES: usize = PAGE / KERNEL_PAGE;
+
     let base = start / PAGE;
     let end = start + len;
     let first = pieces[0].0 / PAGE;
@@ -1295,16 +1313,7 @@ fn plan_stale_piece_spans(
                     if let Some(r) = run.take() {
                         push_contiguous_run(&mut runs, (r * PAGE).max(a), (page * PAGE).min(b));
                     }
-                    let mut k = 0usize;
-                    while k < SUB_PAGES {
-                        if bits & (1 << k) == 0 {
-                            k += 1;
-                            continue;
-                        }
-                        let k_start = k;
-                        while k < SUB_PAGES && (bits & (1 << k)) != 0 {
-                            k += 1;
-                        }
+                    for (k_start,k) in dirty_runs(bits) {
                         let sub_from = (page * PAGE + k_start * KERNEL_PAGE).max(a);
                         let sub_to = (page * PAGE + k * KERNEL_PAGE).min(b);
                         push_contiguous_run(&mut runs, sub_from, sub_to);
@@ -5150,10 +5159,10 @@ fn copy_off_lock() -> bool {
     })
 }
 
-pub(crate) fn trim_uploads(finished: u64, now: u64) {
+pub(crate) fn trim_uploads(finished: u64, now: u64, idle_ms: u64) {
     crate::directslab::reclaim();
     let released = match OWNED_SENDS.try_lock() {
-        Ok(mut sends) => sends.staging.trim(finished, now),
+        Ok(mut sends) => sends.staging.trim(finished, now, idle_ms),
         Err(_) => return,
     };
     if !released.is_empty() {
@@ -6668,6 +6677,8 @@ fn note_small(shadow: &Shadow) {
     }
 }
 
+pub(crate) mod ahead;
+
 /// How [`lookup`] makes a title buffer's copy: decided under the table's
 /// read lock, made with no lock held.
 enum Plan {
@@ -6810,13 +6821,13 @@ fn lookup(address: u64, len: u64, end: u64) -> Result<Option<Arc<Shadow>>, Uploa
         let bytes = seen.end - key.0;
         // Made with no lock held.
         let needs_card = matches!(plan, Plan::Uploaded(_) | Plan::Owned);
-        let candidate = match plan {
+        let candidate = ahead::take(key, bytes, &plan).or_else(|| match plan {
             Plan::Uploaded(object) => Shadow::uploaded_copy(object).map(Arc::new),
             Plan::Owned => Shadow::owned_copy(key.0, bytes, false).map(Arc::new),
             Plan::Fed(from, to) => fed_for(key.0, bytes, from, to)
                 .or_else(|| mirrored(key.0, bytes, false).map(Arc::new)),
             Plan::Mirrored => mirrored(key.0, bytes, false).map(Arc::new),
-        };
+        });
         if candidate.is_none() && !needs_card {
             return Ok(None);
         }

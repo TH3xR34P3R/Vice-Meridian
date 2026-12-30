@@ -222,7 +222,7 @@ fn calm_compaction_slices_and_submission_deadline_bound_work_and_allow_concurren
     let calm = Limits::for_pass(Caller::Worker, Pressure::default());
     assert_eq!(calm.max_textures, COMPACT_CALM_TEXTURES);
     assert_eq!(calm.max_bytes, COMPACT_CALM_BYTES);
-    assert!(calm.deadline.is_none());
+    assert_eq!(calm.deadline.is_some(), std::env::var("LARP_MIPS_WORK_BUDGET").as_deref() == Ok("1"));
 
     let pressure = Limits::for_pass(
         Caller::Submission,

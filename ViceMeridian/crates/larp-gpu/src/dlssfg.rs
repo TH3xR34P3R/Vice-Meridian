@@ -791,7 +791,8 @@ fn input_copies(epoch: u64, depth: &ID3D12Resource, vectors: &ID3D12Resource) ->
     }
     // Arm before allocation, including reuse and failed or stale recordings.
     TRIM.store(true, Release);
-    let replace = match copy_slot(&pool, |copies| copies.made_for == made_for)? {
+    let slot = copy_slot(&pool, |copies| copies.made_for == made_for)?;
+    let replace = match picture_slot(slot, &pool, |a, b| a.made_for == b.made_for) {
         CopySlot::Reuse(index) => return Some(pool[index].clone()),
         CopySlot::Replace(index) => Some(index),
         CopySlot::New => None,
@@ -815,6 +816,23 @@ fn input_copies(epoch: u64, depth: &ID3D12Resource, vectors: &ID3D12Resource) ->
         pool.push(made.clone());
     }
     Some(made)
+}
+
+// Darner 87efae05: preserve independent guide shapes for the main picture
+// and a mirror. Prefer evicting a redundant pair, never a held reference.
+fn picture_slot<T>(slot: CopySlot, pool: &[Arc<T>], same: impl Fn(&T, &T) -> bool) -> CopySlot {
+    let CopySlot::Replace(index) = slot else { return slot };
+    if pool.len() == 1 && crate::cardmem::pressure_level() == 0 && crate::host::shadow_ram_ok() {
+        return CopySlot::New;
+    }
+    for (i, candidate) in pool.iter().enumerate() {
+        if Arc::strong_count(candidate) == 1
+            && pool.iter().enumerate().any(|(j, other)| i != j && same(candidate, other))
+        {
+            return CopySlot::Replace(i);
+        }
+    }
+    CopySlot::Replace(index)
 }
 
 fn wants_inputs() -> bool {
@@ -1470,23 +1488,6 @@ fn focused_window(swap_chain: &IDXGISwapChain3) -> bool {
     }
 }
 
-// Count only valid camera frames, never load screens. No delay for DLSS.
-fn fsr_warm_frames(vendor: crate::vendor::Vendor, setting: Option<&str>) -> u32 {
-    use crate::vendor::Vendor;
-    if matches!(vendor, Vendor::Amd | Vendor::Intel) {
-        setting.and_then(|s| s.parse::<u32>().ok()).unwrap_or(0).min(120)
-    } else { 0 }
-}
-
-#[test]
-fn r117_fsr_warm_frames() {
-    use crate::vendor::Vendor::*;
-    assert_eq!(fsr_warm_frames(Nvidia, Some("8")), 0);
-    assert_eq!(fsr_warm_frames(Amd, Some("8")), 8);
-    assert_eq!(fsr_warm_frames(Intel, Some("200")), 120);
-    assert_eq!(fsr_warm_frames(Amd, None), 0);
-}
-
 /// Everything the presenting side has, under one lock: the thread that
 /// presents the title's frames and [`pacer`] take turns.
 struct Presenting {
@@ -1534,7 +1535,7 @@ impl Presenting {
         // SAFETY: plain object creation.
         let fence = unsafe { host.device.CreateFence::<ID3D12Fence>(0, D3D12_FENCE_FLAG_NONE) }.ok()?;
         Some(Presenting {
-            fsr_warm: fsr_warm_frames(crate::vendor::policy().vendor,
+            fsr_warm: crate::vendor::fsr_warm_frames(crate::vendor::policy().vendor,
                 std::env::var("LARP_VM_FSR_WARM").ok().as_deref()),
             owner,
             swap_chain: swap_chain.clone(),
@@ -2524,6 +2525,32 @@ static SL_SIDE: Mutex<Option<Presenting>> = Mutex::new(None);
 // The presentation thread keeps the last eight valid Streamline counts, one
 // per byte. F10 can read a single snapshot without another SDK call or lock.
 static SL_PRESENTS: AtomicU64 = AtomicU64::new(0);
+
+// Suspect ba759788: only a confirmed multiplier can shorten a displayed
+// frame interval. R1.17 already tracks continuous Streamline presents.
+fn confirmed_each(configured: u32, accepted: u32, history: u64) -> u32 {
+    let displayed = (history & 0xff) as u32;
+    displayed.saturating_sub(1).min(configured).min(accepted)
+}
+
+pub(crate) fn reflex_generated_each() -> u32 {
+    static CONFIRMED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *CONFIRMED.get_or_init(|| std::env::var("LARP_CONFIRMED_REFLEX").as_deref() == Ok("1")) {
+        confirmed_each(generated_each(), reserved_generated_each(), SL_PRESENTS.load(Relaxed))
+    } else {
+        generated_each()
+    }
+}
+
+#[test]
+fn confirmed_reflex_discards_resets_and_caps_stale_counts() {
+    assert_eq!(confirmed_each(3, 3, 0), 0);
+    assert_eq!(confirmed_each(3, 3, 0x0401), 0);
+    assert_eq!(confirmed_each(3, 3, 0x0402), 1);
+    assert_eq!(confirmed_each(3, 3, 4), 3);
+    assert_eq!(confirmed_each(1, 3, 4), 1);
+    assert_eq!(confirmed_each(3, 0, 4), 0);
+}
 
 // Streamline reports the preceding present. Clear the old history on a
 // reset and discard the reset present itself when its count arrives.
@@ -3943,6 +3970,15 @@ mod tests {
         in_flight.pop();
         assert_eq!(copy_slot(&pool, |&key| key == last), Some(CopySlot::Reuse(last)));
         assert_eq!(copy_slot(&pool, |&key| key == 0), Some(CopySlot::Replace(last)));
+    }
+
+    #[test]
+    fn mirror_input_keeps_distinct_guide_shapes() {
+        let pool = [Arc::new(1080), Arc::new(1080), Arc::new(360)];
+        let _in_flight = pool[0].clone();
+        let slot = copy_slot(&pool, |_| false).unwrap();
+        assert_eq!(super::picture_slot(slot, &pool, |a,b| a == b), CopySlot::Replace(1));
+        assert_eq!(copy_slot(&pool, |n| *n == 360), Some(CopySlot::Reuse(2)));
     }
 
     #[test]

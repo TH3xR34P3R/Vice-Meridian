@@ -36,6 +36,25 @@ const ARENA_PIECE_MOST: u64 = 4 << 20;
 const MAX_IDLE_ARENAS: usize = 4;
 const IDLE_MS: u64 = 5_000;
 
+// Adapted from MrcVnz/morelarpvnz-amd cfcd952, bogdy-gpu/src/staging.rs.
+// Limit retention to 15 s because each upload shard owns its own spares.
+fn retention_ms(headroom: Option<u64>) -> u64 {
+    const GIB: u64 = 1 << 30;
+    match headroom {
+        Some(bytes) if bytes < 3 * GIB => 1_000,
+        Some(bytes) if bytes >= 8 * GIB => 15_000,
+        _ => IDLE_MS,
+    }
+}
+
+pub(crate) fn sweep_idle_ms() -> u64 {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ENABLED.get_or_init(|| std::env::var("LARP_ADAPTIVE_STAGING").as_deref() == Ok("1")) {
+        return IDLE_MS;
+    }
+    retention_ms(crate::ram::memory().map(|m| m.free.min(m.commit_free)))
+}
+
 /// Upload memory cut for one upload: the CPU writes the piece, and the
 /// copy of the submission that takes it reads it.
 pub(crate) struct Piece {
@@ -83,8 +102,8 @@ impl Usage {
         self.waiting == 0 && self.sent_in <= finished
     }
 
-    fn expired(&mut self, finished: u64, now: u64) -> bool {
-        self.reusable(finished) && now.saturating_sub(*self.idle_since.get_or_insert(now)) >= IDLE_MS
+    fn expired(&mut self, finished: u64, now: u64, idle_ms: u64) -> bool {
+        self.reusable(finished) && now.saturating_sub(*self.idle_since.get_or_insert(now)) >= idle_ms
     }
 }
 
@@ -168,10 +187,10 @@ impl<B> Staging<B> {
         }
     }
 
-    /// Takes spare arenas beyond [`MAX_IDLE_ARENAS`] or unused for [`IDLE_MS`].
+    /// Takes spare arenas beyond [`MAX_IDLE_ARENAS`] or unused for the selected timeout.
     /// Keeps the current arena ready for the next cut. The caller drops the
     /// returned buffers outside its lock.
-    pub(crate) fn trim(&mut self, finished: u64, now: u64) -> Vec<B> {
+    pub(crate) fn trim(&mut self, finished: u64, now: u64, idle_ms: u64) -> Vec<B> {
         let mut idle = 0usize;
         let mut released = Vec::new();
         for (i, slot) in self.arenas.iter_mut().enumerate() {
@@ -182,7 +201,7 @@ impl<B> Staging<B> {
                 continue;
             };
             if arena.usage.reusable(finished) {
-                if arena.usage.expired(finished, now) || idle >= MAX_IDLE_ARENAS {
+                if arena.usage.expired(finished, now, idle_ms) || idle >= MAX_IDLE_ARENAS {
                     released.push(slot.take().unwrap().buffer);
                 } else {
                     idle += 1;
@@ -333,6 +352,21 @@ pub(crate) struct Made {
 mod tests {
     use super::*;
 
+    #[test]
+    fn retention_tracks_memory_pressure() {
+        assert_eq!(retention_ms(None), IDLE_MS);
+        assert_eq!(retention_ms(Some((3 << 30) - 1)), 1_000);
+        assert_eq!(retention_ms(Some(3 << 30)), IDLE_MS);
+        assert_eq!(retention_ms(Some((8 << 30) - 1)), IDLE_MS);
+        assert_eq!(retention_ms(Some(8 << 30)), 15_000);
+        let mut usage = Usage { waiting: 1, sent_in: 12, idle_since: Some(0) };
+        assert!(!usage.expired(12, 20_000, 1_000));
+        usage.waiting = 0;
+        assert!(!usage.expired(11, 20_000, 1_000));
+        assert!(!usage.expired(12, 6_000, 15_000));
+        assert!(usage.expired(12, 6_000, 1_000));
+    }
+
     fn arena(id: usize, left: u64, waiting: u32, sent_in: u64) -> Option<Arena<usize>> {
         Some(Arena {
             buffer: id,
@@ -393,17 +427,17 @@ mod tests {
         assert_eq!(staging.arenas[0].as_mut().unwrap().append(32), ARENA - 32);
         staging.taken(Some(0), 16);
         assert_eq!(staging.next_arena(16, 12, true), None);
-        assert!(staging.trim(12, 0).is_empty());
+        assert!(staging.trim(12, 0, IDLE_MS).is_empty());
         staging.taken(Some(0), 14);
         assert_eq!(staging.next_arena(16, 15, true), None);
-        assert!(staging.trim(15, IDLE_MS).is_empty());
+        assert!(staging.trim(15, IDLE_MS, IDLE_MS).is_empty());
         assert_eq!(staging.arenas[0].as_ref().unwrap().used, ARENA);
         assert_eq!(staging.next_arena(16, 16, true), Some(0));
         let a = staging.arenas[0].as_mut().unwrap();
         assert_eq!(a.append(16), 0);
         staging.taken(Some(0), 17);
-        assert!(staging.trim(17, IDLE_MS).is_empty());
-        assert_eq!(staging.trim(17, 2 * IDLE_MS), [0]);
+        assert!(staging.trim(17, IDLE_MS, IDLE_MS).is_empty());
+        assert_eq!(staging.trim(17, 2 * IDLE_MS, IDLE_MS), [0]);
     }
 
     #[test]
@@ -454,12 +488,12 @@ mod tests {
     #[test]
     fn a_spare_waits_for_every_piece_and_its_last_submission() {
         let mut usage = Usage { waiting: 1, sent_in: 12, idle_since: None };
-        assert!(!usage.expired(12, 0));
+        assert!(!usage.expired(12, 0, IDLE_MS));
         usage.waiting = 0;
-        assert!(!usage.expired(11, 0));
-        assert!(!usage.expired(12, 100));
-        assert!(!usage.expired(12, 100 + IDLE_MS - 1));
-        assert!(usage.expired(12, 100 + IDLE_MS));
+        assert!(!usage.expired(11, 0, IDLE_MS));
+        assert!(!usage.expired(12, 100, IDLE_MS));
+        assert!(!usage.expired(12, 100 + IDLE_MS - 1, IDLE_MS));
+        assert!(usage.expired(12, 100 + IDLE_MS, IDLE_MS));
     }
 
     #[test]
@@ -491,7 +525,7 @@ mod tests {
             name: "test upload",
             made: |_, _| {},
         };
-        let released = staging.trim(10, IDLE_MS + 1);
+        let released = staging.trim(10, IDLE_MS + 1, IDLE_MS);
         assert_eq!(released, vec![4, 9, 10]);
         assert_eq!(staging.arenas.len(), 9);
         assert!(staging.arenas[0].is_none());

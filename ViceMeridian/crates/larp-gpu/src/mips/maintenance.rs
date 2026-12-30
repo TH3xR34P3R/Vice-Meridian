@@ -356,14 +356,15 @@ impl Limits {
         } else {
             (COMPACT_CALM_TEXTURES, COMPACT_CALM_BYTES)
         };
-        let deadline = matches!(caller, Caller::Submission).then(|| {
-            let budget_us = if under_pressure {
-                COMPACT_SYNC_PRESSURE_US
-            } else {
-                COMPACT_SYNC_CALM_US
-            };
-            std::time::Instant::now() + std::time::Duration::from_micros(budget_us)
-        });
+        let budget = match caller {
+            Caller::Submission => Some(if under_pressure { COMPACT_SYNC_PRESSURE_US } else { COMPACT_SYNC_CALM_US }),
+            Caller::Worker => {
+                static ON: OnceLock<bool> = OnceLock::new();
+                let on = *ON.get_or_init(|| std::env::var("LARP_MIPS_WORK_BUDGET").as_deref() == Ok("1"));
+                on.then(|| worker_budget_us(under_pressure))
+            }
+        };
+        let deadline = budget.map(|us| std::time::Instant::now() + std::time::Duration::from_micros(us));
         Self {
             max_textures,
             max_bytes,
@@ -746,3 +747,14 @@ mod refusal_tests {
 
 #[cfg(test)]
 mod tests;
+
+// Tequila-UMA ee00e8c3. Bound optional work per worker pass, never a required upload.
+fn worker_budget_us(pressure: bool) -> u64 {
+    if pressure { 6_000 } else { 3_000 }
+}
+
+#[test]
+fn r125_worker_budget_adapts() {
+    assert_eq!(worker_budget_us(false), 3000);
+    assert_eq!(worker_budget_us(true), 6000);
+}

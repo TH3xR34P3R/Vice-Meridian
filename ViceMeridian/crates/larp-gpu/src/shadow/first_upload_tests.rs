@@ -99,7 +99,7 @@ impl Drop for Registration {
 }
 
 #[cfg(windows)]
-fn check_bytes(send: &OwnedSend, expected: &[u8]) {
+pub(super) fn check_bytes(send: &OwnedSend, expected: &[u8]) {
     use windows::Win32::Graphics::Direct3D12::D3D12_RANGE;
 
     assert!(send.own_buffer());

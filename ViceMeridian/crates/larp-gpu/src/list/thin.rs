@@ -481,6 +481,8 @@ impl Retained {
 /// handed over yet.
 #[derive(Default)]
 pub(super) struct Front {
+    // Valid only until the retained references are handed to translation.
+    pending_graphics: usize,
     recording: Option<Arc<Recording>>,
     words: Vec<u64>,
     /// COM objects (`Pipeline`, `Resource`, `Heap`, `Signature`, ...) referenced
@@ -537,6 +539,7 @@ impl Front {
     /// Lets go of the recording there is: one never submitted is not run
     /// any further (its calls are passed over).
     fn leave(&mut self) {
+        self.pending_graphics = 0;
         if let Some(recording) = self.recording.take()
             && !self.submitted
         {
@@ -585,6 +588,20 @@ impl Front {
             return;
         }
         self.has_work |= !is_pure_state_op(command[0]);
+        if N == 2 && command[0] == plain_op::SET_PIPELINE {
+            static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            if *ENABLED.get_or_init(|| std::env::var("LARP_DRAW_PREFETCH").as_deref() == Ok("1")) {
+                self.pending_graphics = command[1] as usize;
+            }
+        } else if N >= 3 && self.pending_graphics != 0
+            && matches!(command[0], plain_op::DRAW | plain_op::DRAW_INDEXED)
+            && command[1] != 0 && command[2] != 0
+        {
+            let pipeline = std::mem::take(&mut self.pending_graphics) as This;
+            if crate::dlssfg::generated_each() == 3 {
+                crate::pipeline::prefetch_draw(pipeline);
+            }
+        }
         if carrier_breaker(command[0], &command[1..], write_waited)
             && let Some(recording) = &self.recording
         {
@@ -623,6 +640,7 @@ impl Front {
     }
 
     fn hand_over(&mut self) {
+        self.pending_graphics = 0;
         let Some(recording) = &self.recording else { return };
         if self.words.is_empty() || self.deferred_rr {
             return;

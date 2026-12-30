@@ -480,6 +480,32 @@ const POOL_CLASSES: usize = 20;
 /// The most bytes the pool keeps for later buffers.
 const POOL_BYTES: usize = 128 << 20;
 
+// Suspect 3.2.0's RAM texture cache policy adapted to reusable read
+// storage. Keep only empty blocks. Texture data always comes from the
+// current request, including after a mod or resource change.
+static READ_LIMIT: AtomicU64 = AtomicU64::new(POOL_BYTES as u64);
+
+fn read_limit(low: bool, headroom: Option<(u64, u64)>) -> u64 {
+    if low { return 32 << 20; }
+    match headroom.map(|(commit, ram)| commit.min(ram)) {
+        Some(n) if n >= 12 << 30 => 256 << 20,
+        Some(n) if n < 4 << 30 => 64 << 20,
+        _ => POOL_BYTES as u64,
+    }
+}
+
+pub(crate) fn size_read_pool(low: bool, headroom: Option<(u64, u64)>) {
+    READ_LIMIT.store(read_limit(low, headroom), Relaxed);
+}
+
+#[test]
+fn streaming_read_limit_respects_both_memory_limits() {
+    assert_eq!(read_limit(false, None), 128 << 20);
+    assert_eq!(read_limit(false, Some((12 << 30, 16 << 30))), 256 << 20);
+    assert_eq!(read_limit(false, Some((3 << 30, 16 << 30))), 64 << 20);
+    assert_eq!(read_limit(true, Some((16 << 30, 16 << 30))), 32 << 20);
+}
+
 /// The class of a buffer of `len` bytes and its block's size; None past
 /// the largest.
 fn class_of(len: usize) -> Option<(usize, usize)> {
@@ -522,9 +548,9 @@ impl Pool {
     }
 
     /// Keeps the block at `at` of `class` for a later buffer; false (the
-    /// caller frees it) when the pool holds [`POOL_BYTES`] already.
+    /// caller frees it) when the current memory allowance is exhausted.
     fn give(&mut self, class: usize, cap: usize, at: usize) -> bool {
-        if self.bytes + cap > POOL_BYTES {
+        if self.bytes + cap > READ_LIMIT.load(Relaxed) as usize {
             return false;
         }
         let Some(free) = self.free.get_mut(class) else { return false };
@@ -778,8 +804,9 @@ pub(crate) enum Op {
 // SAFETY: D3D12 resources are free-threaded.
 unsafe impl Send for Op {}
 
+mod pace;
 struct Operations {
-    ops: Vec<Op>,
+    ops: pace::Waiting,
     // Parallel to just the loaded Shows, in the same critical section.
     // The host passes only handles back to sent(). Never reconstruct the
     // submitted destination from a possibly newer Record::shown.
@@ -796,12 +823,13 @@ impl Operations {
             self.queued += 1;
             self.loaded.push_back((self.queued, handle, hosted.clone()));
         }
-        self.ops.push(Op::Shows { handle, hosted });
+        self.ops.extend([Op::Shows { handle, hosted }]);
+        if loaded { self.ops.last_goes_now(); }
     }
 }
 
 static OPS: Mutex<Operations> = Mutex::new(Operations {
-    ops: Vec::new(),
+    ops: pace::Waiting::new(),
     loaded: VecDeque::new(),
     queued: 0,
 });
@@ -821,7 +849,7 @@ fn queue(ops: impl IntoIterator<Item = Op>) {
 pub(crate) fn take() -> Vec<Op> {
     let mut q = OPS.lock().unwrap_or_else(|e| e.into_inner());
     TAKEN.store(q.queued, Relaxed);
-    std::mem::take(&mut q.ops)
+    q.ops.take()
 }
 
 /// The record of `handle`, or the premise its use breaks: not of a
@@ -2804,12 +2832,14 @@ fn complete(
 /// behind the handle's entry until the drain that takes these ops has
 /// sent them (`crate::texevents::handle_shows`, `handles_sent`): that drain
 /// finds it waiting, as the registry has it before the ops are queued.
-fn exchange(handle: u64, r: &Record, first: u32, shape: Arc<Shape>, hosted: Arc<Hosted>, mut ops: Vec<Op>) {
+fn exchange(handle: u64, r: &Record, first: u32, shape: Arc<Shape>, hosted: Arc<Hosted>, ops: Vec<Op>) {
     add(EXCHANGED, 1);
     let mut queued = OPS.lock().unwrap_or_else(|e| e.into_inner());
-    crate::texevents::handle_shows(handle, r.key, first, shape, hosted.clone());
-    queued.ops.append(&mut ops);
+    let waits = crate::texevents::handle_shows(handle, r.key, first, shape, hosted.clone());
+    let finer = r.shown_whole && r.shown.as_ref().is_some_and(|(old, _, _)| first < *old);
+    queued.ops.extend(ops);
     queued.show(handle, hosted, r.loaded.is_some());
+    if !waits || !finer { queued.ops.last_goes_now(); }
 }
 
 /// A plain image of a texture's level ([`cpu_image`]: level 0;
@@ -3157,6 +3187,7 @@ pub(crate) fn submission() {
 }
 
 mod maintenance;
+mod scan;
 
 /// Never queue the submission behind a storage worker just to trim the
 /// cache (the contention described in MrHumanRebel's VODKA #947). A split
@@ -3326,6 +3357,25 @@ fn sparse_heaps() -> Option<SparseHeaps> {
     };
     let figures = crate::cardmem::figures().map(|f| (f, crate::cardmem::compaction_threshold(f)));
     let card_over = compaction_pressure(figures, always)?;
+    // Only pace the background worker. Explicit sync and always modes
+    // retain their original behaviour, including diagnostic runs.
+    static PACED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static LAST_SCAN: AtomicU64 = AtomicU64::new(u64::MAX);
+    if current_compaction_mode() == CompactionMode::Worker
+        && !card_over
+        && *PACED.get_or_init(|| std::env::var("LARP_PACED_HEAP_SCANS").as_deref() == Ok("1"))
+        && let Some((f, _)) = figures
+        && !scan::allowed(
+            &LAST_SCAN,
+            crate::frame::current(),
+            crate::cardmem::pressure_level(),
+            f.budget,
+            f.target().saturating_sub(f.used),
+            f.reserve(),
+        )
+    {
+        return None;
+    }
     let (ids, free) = crate::texheap::sparse(SPARSE_MILLI, COMPACT_HEAPS)?;
     if ids.is_empty() || free == 0 {
         return None;
@@ -3684,7 +3734,7 @@ fn insert_loaded(m: &mut Mips, r: Record, detile: Option<LoadedDetile>, upload: 
         // The entry and the inline detile's ops publish together.
         let mut queued = OPS.lock().unwrap_or_else(|e| e.into_inner());
         crate::texevents::handle_shows(handle, r.key, 0, shape.clone(), hosted.clone());
-        queued.ops.push(upload);
+        queued.ops.extend([upload]);
         queued.show(handle, hosted.clone(), true);
     } else {
         failed_loaded(handle, r);
@@ -3882,7 +3932,7 @@ fn publish_loaded_detile(handle: u64, job: &LoadedDetile, upload: Option<Op>, re
             loading.landing = None;
             if let Some(upload) = upload {
                 let mut queued = OPS.lock().unwrap_or_else(|e| e.into_inner());
-                queued.ops.push(upload);
+                queued.ops.extend([upload]);
                 queued.show(handle, job.hosted.clone(), true);
             } else {
                 failed_loaded(handle, r);

@@ -122,8 +122,13 @@ pub fn run(
         let start = prepared.info.rva_to_file_offset(gi_ultra::TABLE);
         let end = prepared.info.rva_to_file_offset(gi_ultra::TABLE + gi_ultra::SIZE as u32 - 1);
         let table = start.zip(end).and_then(|(lo, hi)| prepared.bytes.get_mut(lo as usize..=hi as usize));
-        if table.is_some_and(gi_ultra::repair) {
+        if let Some(table) = table && gi_ultra::repair(table) {
             tracing::info!("reflections: restored finite Ultra GI ranges in the prepared image");
+            if gi_ultra::repair_mirrors(table) {
+                tracing::info!("reflections: Ultra GI mirror atlas 16, probe spacing 8 px");
+            } else {
+                tracing::warn!("reflections: unexpected Ultra GI probe settings, mirror atlas unchanged");
+            }
         } else {
             tracing::warn!("reflections: unrecognized GI table, leaving ranges unchanged");
         }

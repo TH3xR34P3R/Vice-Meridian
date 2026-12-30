@@ -127,7 +127,13 @@ fn raise_pending() {
     if raised.is_empty() {
         return;
     }
-    if set_priority(&raised, D3D12_RESIDENCY_PRIORITY_NORMAL) {
+    // Clancy 9fd189ba. Prioritize returning hot copies without evicting live resources.
+    let priority = if crate::cardmem::room_for_returning_textures() {
+        D3D12_RESIDENCY_PRIORITY_HIGH
+    } else {
+        D3D12_RESIDENCY_PRIORITY_NORMAL
+    };
+    if set_priority(&raised, priority) {
         RAISED.fetch_add(raised.len() as u64, Relaxed);
     } else {
         let mut queue = RAISE.lock().unwrap_or_else(|e| e.into_inner());

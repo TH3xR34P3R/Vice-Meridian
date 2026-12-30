@@ -512,3 +512,10 @@ mod tests {
         }
     }
 }
+
+#[test]
+fn r125_secondary_bias_parity() {
+    for (word, result) in [(-0.5, -0.5), (0.5, 0.5), (f32::NAN, 0.0), (f32::INFINITY, 0.0)] {
+        assert_eq!(level_bias(0.0, word, UpscalerBias::Sharp), result);
+    }
+}

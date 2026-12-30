@@ -210,9 +210,15 @@ function identifyCore(force = false): void {
   if (!badge) return
   const larpExe = state.config.paths.larpExe
   if (!force && lastCore === larpExe && badge.dataset.path === larpExe) return
+  const displayBuild = (value: string) => {
+    badge.dataset.build = value
+    const health = el('health-build')
+    if (health) health.textContent = value
+  }
   const request = ++coreRequest
   lastCore = larpExe
   if (badge.dataset.path !== larpExe) {
+    displayBuild('…')
     badge.dataset.path = larpExe
     badge.dataset.local = 'false'
     badge.textContent = 'Core · …'
@@ -220,9 +226,11 @@ function identifyCore(force = false): void {
   }
   const show = (name: string) => {
     if (request !== coreRequest || !badge.isConnected || state.config.paths.larpExe !== larpExe) return
-    badge.textContent = 'Core · ' + (name === 'Local R1.5' ? 'Verified' : name.startsWith('Local R') ? 'Previous' : name)
-    badge.dataset.local = String(name === 'Local R1.5')
-    badge.title = 'Vice Meridian launcher · ' + (larpExe || 'No core selected') + (name === 'Local R1.5' ? ' · SHA-256 verified' : '')
+    displayBuild(name.replace(/^Local /, ''))
+    const verified = /^Local R[0-9.]+ test$/.test(name)
+    badge.textContent = 'Core · ' + (verified ? 'Verified' : name.startsWith('Local R') ? 'Previous' : name)
+    badge.dataset.local = String(verified)
+    badge.title = 'Vice Meridian launcher · ' + (larpExe || 'No core selected') + (verified ? ' · SHA-256 verified' : '')
   }
   if (!larpExe) return show('Unset')
   void invoke<string>('local_core_build', { larpExe }).then(show, () => show('Unavailable'))
@@ -907,7 +915,7 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       const dir = larpRootDir()
       if (!dir) break
       await navigator.clipboard.writeText(dir)
-      setNotice(t('Copied runtime directory path.'))
+      setNotice(t('Copied core folder path.'))
       break
     }
     case 'copy-diagnostics':

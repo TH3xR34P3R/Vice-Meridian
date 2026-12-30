@@ -89,6 +89,16 @@ function renderRuntimes(): string {
       <h2 class="card-title">${tx('Runtimes')}</h2>
       <button type="button" class="btn sm" id="verify-runtimes" data-action="refresh-runtimes"${!root || state.runtimeBusy || !!state.runtimeAuto?.active || state.runtimeLoading ? ' disabled' : ''}>${icons.shieldCheck}${tx('Verify all runtimes')}</button>
     </div>
+    ${root ? `<article class="runtime-row" aria-labelledby="core-folder-heading">
+      <div class="runtime-info">
+        <div class="runtime-title-line"><h3 class="runtime-title" id="core-folder-heading">Core folder</h3></div>
+        <p class="runtime-detail" style="overflow-wrap:anywhere"><bdi dir="ltr" title="${esc(root)}">${esc(root)}</bdi></p>
+      </div>
+      <div class="runtime-actions" role="group" aria-labelledby="core-folder-heading">
+        <button type="button" class="btn sm icon-only ghost" data-action="copy-runtime-dir" title="${tx('Copy core folder path')}" aria-label="${tx('Copy core folder path')}">${icons.copy}</button>
+        <button type="button" class="btn sm" data-open-runtime-folder="">${icons.folder}${tx('Open folder')}</button>
+      </div>
+    </article>` : ''}
     ${recommended.length ? `<section aria-labelledby="recommended-heading">
       <div class="card-head">
         <h2 class="card-title" id="recommended-heading">${tx('Recommended for your GPU')}</h2>
@@ -103,11 +113,6 @@ function renderRuntimes(): string {
     </section>` : ''}
     ${!state.packages.length ? `<div class="empty-state">${state.runtimeLoading ? tx('Verifying local runtime SHA-256 digests…')
       : root ? tx('No components found. Recheck all to try again.') : tx('Check the VODKA core in Settings → Launcher → Folders first.')}</div>` : ''}
-    ${root ? `<div class="runtimes-dir">
-      <bdi dir="ltr" class="runtimes-dir-text" title="${esc(root)}">${esc(root)}</bdi>
-      <button type="button" class="btn sm icon-only ghost" data-action="copy-runtime-dir" title="${tx('Copy runtime folder path')}" aria-label="${tx('Copy runtime folder path')}">${icons.copy}</button>
-      <button type="button" class="btn sm" data-open-runtime-folder="">${icons.folder}${tx('Open folder')}</button>
-    </div>` : ''}
   </div>`
 }
 
@@ -531,7 +536,7 @@ function renderHardware(): string {
     [t('OS'), hw?.os || unknown],
   ]
   return `<dl class="system-hardware">${facts.map(([label, value]) =>
-    `<div><dt>${esc(label)}</dt><dd><bdi>${esc(value)}</bdi></dd></div>`).join('')}</dl>`
+    `<div><dt>${esc(label)}</dt><dd><bdi>${esc(value)}</bdi></dd></div>`).join('')}<div><dt>Build</dt><dd><bdi id="health-build">${esc(el("core-build")?.dataset.build || "…")}</bdi></dd></div></dl>`
 }
 
 function renderSetupRow(check: SetupCheck): string {

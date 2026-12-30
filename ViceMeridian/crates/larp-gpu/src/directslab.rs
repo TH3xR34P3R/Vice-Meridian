@@ -143,6 +143,16 @@ struct SlabRanges {
 }
 
 impl SlabRanges {
+    // All prior leases must have retired. Mark the whole mapping dirty so
+    // even allocations straddling the old bump cursor get zeroed.
+    fn recycle(&mut self) {
+        debug_assert_eq!((self.live, self.retiring), (0, 0));
+        debug_assert_eq!(self.free.bytes, self.bump);
+        if self.bump < USABLE {
+            self.free.give(self.bump, USABLE - self.bump);
+            self.bump = USABLE;
+        }
+    }
     fn take(&mut self, len: u64) -> Option<(u64, bool)> {
         let slice = if let Some(at) = self.free.take(len) {
             (at, true)
@@ -374,7 +384,18 @@ fn alloc_slice(host: &crate::host::Host, kind: PoolKind, alloc_len: u64) -> Opti
     let hit = {
         let mut pool = pool_for(kind).lock().unwrap_or_else(|e| e.into_inner());
         pool.drain_retired(finished, &mut dropped);
-        pool.try_take(alloc_len)
+        pool.try_take(alloc_len).or_else(|| {
+            // Only reuse from this pool, in the same allocation request.
+            // No idle reservation, extra charge or change to fence ordering.
+            let mut slab = dropped.pop()?;
+            slab.ranges.recycle();
+            let id = pool.next_id;
+            pool.next_id += 1;
+            let (offset, zero) = slab.ranges.take(alloc_len).expect("empty slab fits slice");
+            let hit = (id, offset, slab.buffer.clone(), slab.data, slab.gpu + offset, zero);
+            pool.slabs.insert(id, slab);
+            Some(hit)
+        })
     };
     release_slabs(dropped);
 
@@ -478,6 +499,17 @@ pub(crate) fn reclaim() {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    #[test]
+    fn recycled_slab_clears_old_and_straddling_ranges() {
+        let mut r = SlabRanges::default();
+        assert_eq!(r.take(ALIGN), Some((0, false)));
+        r.retire();
+        assert!(r.reclaim(0, ALIGN));
+        r.recycle();
+        assert_eq!(r.take(2 * ALIGN), Some((0, true)));
+        assert_eq!(r.take(USABLE - 2 * ALIGN), Some((2 * ALIGN, true)));
+        assert_eq!(r.take(ALIGN), None);
+    }
     use windows::Win32::Graphics::Direct3D12::{D3D12_HEAP_PROPERTIES, D3D12_HEAP_TYPE_GPU_UPLOAD};
 
     #[test]

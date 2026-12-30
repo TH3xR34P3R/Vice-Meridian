@@ -373,14 +373,14 @@ fn limit_now(wanted: u8) -> u32 {
             && !*EXPLICIT.get_or_init(|| std::env::var_os("LARP_SL_REFLEX_LIMIT").is_some())
             && crate::dlssfg::running() == Some(crate::dlssfg::Generator::Dlss)
         {
-            return crate::local::reflex(crate::dlssfg::generated_each(), crate::frame::interval_us());
+            return crate::local::reflex(crate::dlssfg::reflex_generated_each(), crate::frame::interval_us());
         }
         return 0;
     }
     let generated_each = if limit == Limit::Output
         && matches!(crate::dlssfg::running(), Some(crate::dlssfg::Generator::Dlss))
     {
-        crate::dlssfg::generated_each()
+        crate::dlssfg::reflex_generated_each()
     } else {
         0
     };

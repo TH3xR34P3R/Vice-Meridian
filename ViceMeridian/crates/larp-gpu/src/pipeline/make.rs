@@ -411,6 +411,7 @@ pub(crate) struct Pending {
     /// ([`Pending::make`]): the title's creation of it queues it no more
     /// ([`queue`]), the first draw or dispatch with it does.
     warmed: AtomicBool,
+    prefetched: AtomicBool,
     /// A world wait expired. Further requests share the frame budget and
     /// leave this compile with the workers.
     slow: AtomicBool,
@@ -466,6 +467,7 @@ impl Pending {
             key,
             asked: AtomicU64::new(u64::MAX),
             warmed: AtomicBool::new(false),
+            prefetched: AtomicBool::new(false),
             slow: AtomicBool::new(false),
             #[cfg(feature = "diagnostics")]
             dropped: Mutex::new(None),
@@ -490,6 +492,7 @@ impl Pending {
             key: quad_key(&base.key),
             asked: AtomicU64::new(u64::MAX),
             warmed: AtomicBool::new(false),
+            prefetched: AtomicBool::new(false),
             slow: AtomicBool::new(false),
             #[cfg(feature = "diagnostics")]
             dropped: Mutex::new(None),
@@ -553,7 +556,7 @@ impl Pending {
         }
         let build = || match &self.base {
             _ if self.shaders.iter().any(|shader| left_out_on_amd(&shader.hash)) => {
-                tracing::info!(pipeline = %self.key, "skipping AMD glass prepass (LARP_AMD_GLASS_PREPASS=1 forces compilation)");
+                tracing::info!(pipeline = %self.key, "skipping AMD prepass selected by adapter policy");
                 None
             }
             None => HostPipeline::new(&self.shaders, self.graphics.as_deref(), false),
@@ -584,7 +587,18 @@ impl Pending {
         // pipelines bypass warming (`keep_preload`) so their host PSOs are
         // loaded from disk blobs into RAM at startup, eliminating multi-second
         // mid-gameplay draw-thread stalls.
-        let keep_preload = self.should_preload_keep();
+        let prefetched = self.prefetched.swap(false, Ordering::Relaxed);
+        // A queued hint may outlive its memory headroom. Reuse our drawn
+        // pipeline pause/resume guard on the worker, never the recorder.
+        // release_if_unasked checks for a racing real draw under QUEUE.
+        if prefetched && self.asked.load(Ordering::Relaxed) == u64::MAX
+            && (crate::ram::giving() || crate::cardmem::pressure_level() != 0 || !preload_allowed_for(TIER_DRAWN))
+            && self.release_if_unasked()
+        {
+            notify_done();
+            return;
+        }
+        let keep_preload = prefetched || self.should_preload_keep();
         // Lazy mode has no obligation to populate a blob for a prediction
         // refused under pressure. A concurrent draw still wins under QUEUE.
         if !keep_preload && self.preload_tier() == TIER_PREDICTED && lazy_pipelines()
@@ -996,6 +1010,25 @@ static WAITING: AtomicU64 = AtomicU64::new(0);
 /// Pipelines queued and not made yet (for the frame line).
 pub(crate) fn waiting() -> u64 {
     WAITING.load(Ordering::Relaxed)
+}
+
+// MoreLarp AMD cfcd952b. Reuse existing workers only, without recording
+// a draw, translating shaders on this thread or waiting for queue space.
+pub(super) fn prefetch_draw(p: &Arc<Pending>) {
+    if p.made.get().is_some() || !p.warmed.load(Ordering::Relaxed)
+        || p.queue_state.load(Ordering::Relaxed) != NOT_QUEUED
+        || p.computes() || p.is_async_geometry() || WORKERS.load(Ordering::Relaxed) == 0
+        || crate::ram::giving() || crate::cardmem::pressure_level() != 0
+    {
+        return;
+    }
+    let Ok(mut queue) = QUEUE.try_lock() else { return };
+    if queue.prefetch_draw(p) {
+        PEAK.fetch_max(WAITING.fetch_add(1, Ordering::Relaxed) + 1, Ordering::Relaxed);
+        for work in Work::wake_targets(REQUESTED) {
+            work.signal().notify_one();
+        }
+    }
 }
 
 /// Non-blocking peek: returns the host pipeline only if already compiled,
@@ -3123,6 +3156,19 @@ impl Queue {
         Some(prev == NOT_QUEUED)
     }
 
+    fn prefetch_draw(&mut self, p: &Arc<Pending>) -> bool {
+        if self.requested.len() >= 4 || p.queue_state.load(Ordering::Relaxed) != NOT_QUEUED
+            || p.made.get().is_some() || !p.warmed.load(Ordering::Relaxed)
+        {
+            return false;
+        }
+        if self.push(p, REQUESTED) != Some(true) {
+            return false;
+        }
+        p.prefetched.store(true, Ordering::Relaxed);
+        true
+    }
+
     fn begin(&mut self, worker: usize, p: &Pending) {
         for (key, started) in p.stage_keys() {
             // The queue lock serializes first use. Only a quad pixel
@@ -3509,7 +3555,7 @@ fn total_ram_gib() -> Option<u64> {
 }
 
 pub(crate) fn left_out_on_amd(hash: &str) -> bool {
-    crate::vendor::policy().skip_glass(hash)
+    crate::vendor::policy().skip_glass(hash) || crate::vendor::policy().skip_lamp(hash)
 }
 
 /// The most pipeline workers a PC's physical memory lets compile concurrently
@@ -3629,7 +3675,9 @@ fn worker_count() -> (WorkerPlan, Option<usize>, Option<Fit>) {
     let in_world = std::env::var("LARP_IN_WORLD_PIPELINE_WORKERS")
         .ok().and_then(|n| n.trim().parse::<usize>().ok());
     let admission = admission_enabled(std::env::var("LARP_PIPELINE_RECOVERY").ok().as_deref());
-    let cap = crate::vendor::policy().pipeline_worker_cap;
+    let cap = crate::vendor::policy().compiler_limit(ram_gib, || {
+        crate::host::host().map_or(0, |h| h.adapter_memory())
+    });
     let mut plan = worker_plan(logical, ram_gib, asked, cap, in_world);
     if !admission && asked.is_none() {
         plan = plan.fitted(fit.avail_phys);
@@ -5459,6 +5507,21 @@ mod tests {
         assert_ne!(after, before);
         let bytes = format!("vertex0123456789abcdef{}", state.describe());
         assert_eq!(after.as_ref(), &blake3::hash(bytes.as_bytes()).to_hex()[..32]);
+    }
+
+    #[test]
+    fn prefetch_is_bounded_and_never_claims_draw_history() {
+        let mut queue = Queue::new();
+        for i in 0..5 {
+            let p = Arc::new(Pending::new(vec![test_shader("vertex", "vertex")], None));
+            assert!(!queue.prefetch_draw(&p));
+            p.warmed.store(true, Ordering::Relaxed);
+            assert_eq!(queue.prefetch_draw(&p), i < 4);
+            assert!(!queue.prefetch_draw(&p));
+            assert_eq!(p.asked.load(Ordering::Relaxed), u64::MAX);
+            assert_eq!(p.prefetched.load(Ordering::Relaxed), i < 4);
+        }
+        assert_eq!(queue.requested.len(), 4);
     }
 
     #[test]

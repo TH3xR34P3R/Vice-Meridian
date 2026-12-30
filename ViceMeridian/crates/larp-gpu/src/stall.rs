@@ -95,6 +95,7 @@ const SLOTS: usize = 256;
 /// from the others).
 #[repr(align(64))]
 struct Slot {
+    revision: AtomicU64,
     /// The thread's id (0: free).
     thread: AtomicU32,
     what: AtomicU32,
@@ -108,8 +109,31 @@ struct Slot {
 }
 
 impl Slot {
+    // Mandy 61d1db96, stall sampling. Only the owning thread writes.
+    // Reject snapshots spanning a nested call, including A -> B -> A.
+    fn set(&self, what: u32, arg: u64, since: u64) {
+        use std::sync::atomic::{fence, Ordering::Release};
+        let n = self.revision.load(Relaxed);
+        self.revision.store(n.wrapping_add(1), Relaxed);
+        fence(Release);
+        self.what.store(what, Relaxed);
+        self.arg.store(arg, Relaxed);
+        self.since.store(since, Relaxed);
+        self.revision.store(n.wrapping_add(2), Release);
+    }
+
+    fn snapshot(&self) -> Option<(u32, u64, u64)> {
+        use std::sync::atomic::{fence, Ordering::Acquire};
+        let n = self.revision.load(Acquire);
+        if n & 1 != 0 { return None; }
+        let note = (self.what.load(Relaxed), self.arg.load(Relaxed), self.since.load(Relaxed));
+        fence(Acquire);
+        (self.revision.load(Relaxed) == n).then_some(note)
+    }
+
     const fn free() -> Slot {
         Slot {
+            revision: AtomicU64::new(0),
             thread: AtomicU32::new(0),
             what: AtomicU32::new(0),
             arg: AtomicU64::new(0),
@@ -203,9 +227,7 @@ fn zone(what: Doing) -> larp_tracy::Zone {
 impl Drop for Noted {
     fn drop(&mut self) {
         if let (Some((what, arg, since)), Some(s)) = (self.before, slot()) {
-            s.what.store(what, Relaxed);
-            s.arg.store(arg, Relaxed);
-            s.since.store(since, Relaxed);
+            s.set(what, arg, since);
         }
     }
 }
@@ -221,9 +243,7 @@ pub(crate) fn doing(what: Doing, arg: u64) -> Noted {
     #[cfg(feature = "diagnostics")]
     s.counts[0].store(s.counts[0].load(Relaxed) + 1, Relaxed);
     let before = (s.what.load(Relaxed), s.arg.load(Relaxed), s.since.load(Relaxed));
-    s.arg.store(arg, Relaxed);
-    s.since.store(coarse(), Relaxed);
-    s.what.store(what as u32, Relaxed);
+    s.set(what as u32, arg, coarse());
     Noted { before: Some(before), zone }
 }
 
@@ -508,7 +528,8 @@ fn report(why: &str, probing_driver_cache: bool) -> (String, Vec<String>) {
     let mut lines = Vec::new();
     let mut idle = 0;
     for s in &SLOT[..taken] {
-        let what = Doing::from(s.what.load(Relaxed));
+        let Some((noted, arg, since)) = s.snapshot() else { continue };
+        let what = Doing::from(noted);
         match what {
             Doing::Nothing => continue,
             Doing::Idle => {
@@ -518,12 +539,11 @@ fn report(why: &str, probing_driver_cache: bool) -> (String, Vec<String>) {
             _ => {}
         }
         let thread = s.thread.load(Relaxed);
-        let arg = s.arg.load(Relaxed);
         let at = format!("at {arg:#x}");
         lines.push(format!(
             "thread {thread} \"{}\": {what:?} {at} for {} ms",
             name_of(thread),
-            now.saturating_sub(s.since.load(Relaxed))
+            now.saturating_sub(since)
         ));
     }
     // What waiting queues hold: a title thread may wait for a fence whose

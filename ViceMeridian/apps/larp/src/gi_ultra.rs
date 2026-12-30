@@ -43,6 +43,21 @@ pub(super) fn repair(table: &mut [u8]) -> bool {
     true
 }
 
+/// LarpMoreBetter eb5ba056, rtultra.rs. The radiance cache atlas is
+/// independent of Ultra's screen probe spacing. Only touch the known row.
+pub(super) fn repair_mirrors(table: &mut [u8]) -> bool {
+    const ULTRA: usize = 3 * ROW;
+    const ATLAS: usize = ULTRA + 0xf0;
+    if table.len() != SIZE
+        || table[ULTRA..ULTRA + 4] != 8i32.to_le_bytes()
+        || table[ATLAS..ATLAS + 4] != 32i32.to_le_bytes()
+    {
+        return false;
+    }
+    table[ATLAS..ATLAS + 4].copy_from_slice(&16i32.to_le_bytes());
+    true
+}
+
 /// A level's three switches for the half grid, one for each kind of surface.
 const HALF_GRID: usize = 0x20;
 const HALF: [u8; 12] = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
@@ -88,6 +103,32 @@ pub(super) unsafe fn full_reflections(hash: &str, base: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mirror_fix_preserves_eight_pixel_spacing_and_repaired_ranges() {
+        let mut table = fixture();
+        table[0x300..0x304].copy_from_slice(&8i32.to_le_bytes());
+        table[0x3f0..0x3f4].copy_from_slice(&32i32.to_le_bytes());
+        assert!(repair(&mut table));
+        let mut expected = table;
+        expected[0x3f0..0x3f4].copy_from_slice(&16i32.to_le_bytes());
+        assert!(repair_mirrors(&mut table));
+        assert_eq!(table, expected);
+        assert!(!repair_mirrors(&mut table));
+        assert_eq!(table, expected);
+    }
+
+    #[test]
+    fn mirror_fix_skips_unknown_or_short_rows() {
+        for (spacing, atlas, size) in [(16i32, 32i32, SIZE), (8, 64, SIZE), (8, 32, SIZE - 1), (8, 32, 0)] {
+            let mut table = fixture();
+            table[0x300..0x304].copy_from_slice(&spacing.to_le_bytes());
+            table[0x3f0..0x3f4].copy_from_slice(&atlas.to_le_bytes());
+            let before = table;
+            assert!(!repair_mirrors(&mut table[..size]));
+            assert_eq!(table, before);
+        }
+    }
 
     #[test]
     fn full_detail_changes_only_the_half_grids_below_ultra() {

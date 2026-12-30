@@ -374,6 +374,37 @@ impl<T> Iterator for OrderedTail<T> {
     }
 }
 
+// Leave the leading block small so the recording thread can start early.
+// Large sweeps amortize channel traffic and allocations over pairs of blocks.
+fn ordered_blocks(len: usize) -> (usize, usize) {
+    let stride = if len >= 16 * CHUNK { 2 * CHUNK } else { CHUNK };
+    (stride, usize::from(len != 0) + len.saturating_sub(CHUNK).div_ceil(stride))
+}
+
+#[test]
+fn city_chunks_cover_partial_and_full_tails() {
+    for len in 0..=8192 {
+        let (stride, blocks) = ordered_blocks(len);
+        let mut end = 0;
+        for i in 0..blocks {
+            let (from, to) = block_bounds(i, stride, len);
+            assert_eq!(from, end);
+            assert!(to > from);
+            end = to;
+        }
+        assert_eq!(end, len);
+    }
+}
+
+#[inline]
+fn block_bounds(i: usize, stride: usize, len: usize) -> (usize, usize) {
+    if i == 0 { (0, CHUNK.min(len)) }
+    else {
+        let from = CHUNK + (i - 1) * stride;
+        (from, (from + stride).min(len))
+    }
+}
+
 fn ordered_tail<T, F>(
     assist_enabled: bool,
     worker: &mpsc::SyncSender<Job>, extra: Option<mpsc::SyncSender<Job>>, len: usize, compute: F,
@@ -385,11 +416,13 @@ where
     use std::sync::atomic::AtomicUsize;
     let (tx, rx) = mpsc::channel();
     let next = AtomicUsize::new(0);
+    let (stride, blocks) = ordered_blocks(len);
     let claim = Arc::new(move || {
-        let from = next.fetch_add(CHUNK, Relaxed);
-        (from < len).then(|| {
-            let values = (from..(from + CHUNK).min(len)).map(&compute).collect::<Vec<T>>();
-            (from / CHUNK, values)
+        let i = next.fetch_add(1, Relaxed);
+        (i < blocks).then(|| {
+            let (from, to) = block_bounds(i, stride, len);
+            let values = (from..to).map(&compute).collect::<Vec<T>>();
+            (i, values)
         })
     });
     let assist = (assist_enabled && len >= 8 * CHUNK).then(|| claim.clone() as Claim<T>);
@@ -415,7 +448,7 @@ where
         Vec::new()
     })?;
     Some(OrderedTail {
-        assist, join, rx, pending: (0..len.div_ceil(CHUNK)).map(|_| None).collect(),
+        assist, join, rx, pending: (0..blocks).map(|_| None).collect(),
         next_block: 0, current: Vec::new().into_iter(),
     })
 }

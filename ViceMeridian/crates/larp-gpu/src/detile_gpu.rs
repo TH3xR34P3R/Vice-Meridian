@@ -203,8 +203,22 @@ pub(crate) fn trim_idle() {
     let over_budget = figures.is_some_and(|f| f.over_budget());
     let limit = current_arena_limit();
     let keep = if over_budget { 0 } else { 1 };
-    let dropped = trim_idle_in(&SCRATCH, crate::host::now_ms(), limit, keep, SCRATCH_IDLE_MS);
+    // Adapt Polka b5e9aef1's active-resource grace period to streaming
+    // scratch only. Respect the FG-adjusted target and the arena hard cap.
+    let room = figures.map(|f| f.target().saturating_sub(f.used));
+    let dropped = trim_idle_in(&SCRATCH, crate::host::now_ms(), limit, keep, scratch_grace(room));
     drop(dropped);
+}
+
+fn scratch_grace(room: Option<u64>) -> u64 {
+    if room.is_some_and(|bytes| bytes >= 2 << 30) { 2 * SCRATCH_IDLE_MS } else { SCRATCH_IDLE_MS }
+}
+
+#[test]
+fn streaming_grace_only_with_headroom() {
+    assert_eq!(scratch_grace(None), SCRATCH_IDLE_MS);
+    assert_eq!(scratch_grace(Some((2 << 30) - 1)), SCRATCH_IDLE_MS);
+    assert_eq!(scratch_grace(Some(2 << 30)), 2 * SCRATCH_IDLE_MS);
 }
 
 fn trim_idle_in<T>(
@@ -983,6 +997,16 @@ mod tests {
     #[test]
     #[ignore = "requires a D3D12 device"]
     fn gpu_matches_cpu_detile_byte_for_byte() {
+        compare_detile(true);
+    }
+
+    #[test]
+    #[ignore = "requires a D3D12 device"]
+    fn runtime_detile_matches_cpu_bytes() {
+        compare_detile(false);
+    }
+
+    fn compare_detile(debug_layer: bool) {
         use windows::core::Interface;
         use windows::Win32::Foundation::CloseHandle;
         use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0;
@@ -994,15 +1018,16 @@ mod tests {
 
         // SAFETY: the device, queue, buffers and list live until the fence completes.
         unsafe {
-            let mut debug = None;
-            D3D12GetDebugInterface(&mut debug).expect("D3D12 debug layer");
-            let debug: ID3D12Debug = debug.expect("D3D12 debug layer");
-            debug.EnableDebugLayer();
+            let mut debug: Option<ID3D12Debug> = None;
+            if debug_layer {
+                D3D12GetDebugInterface(&mut debug).expect("D3D12 debug layer");
+                debug.as_ref().expect("D3D12 debug layer").EnableDebugLayer();
+            }
             let mut device = None;
             D3D12CreateDevice(None, D3D_FEATURE_LEVEL_12_0, &mut device).expect("D3D12 device");
             let device: ID3D12Device = device.expect("D3D12 device");
-            let messages: ID3D12InfoQueue = device.cast().expect("debug messages");
-            messages.ClearStoredMessages();
+            let messages: Option<ID3D12InfoQueue> = debug_layer.then(|| device.cast().expect("debug messages"));
+            if let Some(q) = &messages { q.ClearStoredMessages(); }
             let pass = make_pass_for(&device).expect("detile shader");
             let queue: ID3D12CommandQueue = device
                 .CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
@@ -1257,6 +1282,7 @@ mod tests {
                     );
                 }
                 readback.Unmap(0, None);
+                let Some(messages) = &messages else { continue };
                 let mut errors = Vec::new();
                 for i in 0..messages.GetNumStoredMessages() {
                     let mut size = 0;
