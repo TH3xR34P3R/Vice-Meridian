@@ -79,6 +79,11 @@ fn main() {
     println!("cargo:rerun-if-env-changed=VODKA_SOURCE_COMMIT");
     let commit = env::var("VODKA_SOURCE_COMMIT").unwrap_or_else(|_| "dev".into());
     println!("cargo:rustc-env=VODKA_SOURCE_COMMIT={commit}");
+    let version = env::var("CARGO_PKG_VERSION").unwrap();
+    let release = version.strip_suffix(".0").unwrap_or(&version);
+    let internal = id.as_deref().is_some_and(|value| value.contains("-test-"));
+    let label = if internal { format!("Local R{release} test") } else { format!("Verified R{release}") };
+    println!("cargo:rustc-env=MERIDIAN_CORE_LABEL={label}");
     emit_shipped_shaders();
     limit_imports_to_system32();
     tauri_build::build();

@@ -558,7 +558,7 @@ async fn local_core_build(larp_exe: PathBuf) -> Reply<String> {
             return "Unavailable".into();
         }
         match format!("{:x}", digest.finalize()).as_str() {
-            hash if hash == include_str!("meridian.sha256").trim() => "Local R1.25 test",
+            hash if hash == include_str!("meridian.sha256").trim() => env!("MERIDIAN_CORE_LABEL"),
             "9834ca52d6bf174229da086509e1394744baf97d8dd938adf301781858fcbe02" => "Local R1.24",
             "168a4a1b2d919f945b996e7120a7208071663c2bb6ef6fd1add5370653a6cc4b" => "Local R1.23",
             "a4d6da8047f4c5ff3f44ff00f3a7b1ef8e7a4833fc76788bb7e124427fdeb7b2" => "R1.4 test",

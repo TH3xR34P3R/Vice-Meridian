@@ -15,7 +15,9 @@ Vice Meridian is a personal Windows fork built around long gameplay sessions and
 
 R1.25 targets long frames while driving into dense city areas. It keeps the existing resolution, ray tracing, texture quality and frame generation settings. The changes since R1.17 are listed in the [release history](#release-history). No matched R1.25 drive result is available yet.
 
-After installing, open **System → Health** and look for **Build · R1.25 test**. The launcher checks the selected core against its embedded SHA-256. If the badge says **Previous** or **Unknown**, check **System → Runtimes → Core folder** and restore both executables from the same ZIP.
+Windows **Properties → Details** shows **File version 1.25.0.0** and **Product version 1.25.0** for both executables. The launcher description is **Vice Meridian** and the core description is **Vice Meridian Core**. Earlier R1.25 downloads showed the upstream version or left these fields blank. The corrected pair is in the same release.
+
+After installing, open **System → Health** and look for **Build · R1.25**. The launcher checks the selected core against its embedded SHA-256. If the badge says **Previous** or **Unknown**, check **System → Runtimes → Core folder** and restore both executables from the same ZIP.
 
 ## Optional neural rendering
 

@@ -914,7 +914,7 @@ pub fn install(app: &AppHandle, root: &Path, id: Option<&str>, batch: &InstallBa
         // connecting and each stalled read; `deadline` bounds the whole transfer.
         .connect_timeout(Duration::from_secs(if automatic { 5 } else { 15 }))
         .read_timeout(Duration::from_secs(if automatic { 45 } else { 900 }))
-        .user_agent("ViceMeridian/0.9.2")
+        .user_agent(concat!("ViceMeridian/", env!("CARGO_PKG_VERSION")))
         .build()?;
     if let Some(id) = id {
         let package = lookup(id)?;

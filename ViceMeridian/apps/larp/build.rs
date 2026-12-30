@@ -34,6 +34,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=build_support/shader_output.rs");
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        windows_version();
         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKVersion,DATA");
         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKPath,DATA");
     }
@@ -248,4 +249,49 @@ fn replacements() {
     compile_pending(jobs, &mut failed);
     assert!(failed.is_empty(), "replacement shaders:\n{}", failed.join("\n"));
     stage_replacements(&out, &built);
+}
+
+/// Embed the core's Windows Details resource before the launcher hashes it.
+fn windows_version() {
+    let version = std::env::var("CARGO_PKG_VERSION").unwrap();
+    let parts: Vec<u16> = version.split('.').map(|v| v.parse().expect("numeric Windows version")).collect();
+    assert_eq!(parts.len(), 3);
+    let numeric = version.replace('.', ",");
+    let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+    let rc = out.join("meridian-version.rc");
+    let res = out.join("meridian-version.res");
+    std::fs::write(&rc, format!(r#"
+LANGUAGE 0, 0
+1 VERSIONINFO
+FILEVERSION {numeric},0
+PRODUCTVERSION {numeric},0
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0
+FILEOS 0x40004L
+FILETYPE 1
+FILESUBTYPE 0
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "000004b0"
+        BEGIN
+            VALUE "CompanyName", "Vice Meridian\0"
+            VALUE "FileDescription", "Vice Meridian Core\0"
+            VALUE "FileVersion", "{version}\0"
+            VALUE "InternalName", "ViceMeridianCore\0"
+            VALUE "OriginalFilename", "ViceMeridianCore.exe\0"
+            VALUE "ProductName", "Vice Meridian\0"
+            VALUE "ProductVersion", "{version}\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0, 1200
+    END
+END
+"#)).unwrap();
+    let result = Command::new("rc.exe").args(["/nologo", "/fo"]).arg(&res).arg(&rc)
+        .status().expect("Windows SDK rc.exe is required for file properties");
+    assert!(result.success(), "Windows version resource compilation failed");
+    println!("cargo:rustc-link-arg-bin=ViceMeridianCore={}", res.display());
 }

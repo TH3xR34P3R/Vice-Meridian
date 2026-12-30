@@ -226,8 +226,8 @@ function identifyCore(force = false): void {
   }
   const show = (name: string) => {
     if (request !== coreRequest || !badge.isConnected || state.config.paths.larpExe !== larpExe) return
-    displayBuild(name.replace(/^Local /, ''))
-    const verified = /^Local R[0-9.]+ test$/.test(name)
+    displayBuild(name.replace(/^(?:Local|Verified) /, ''))
+    const verified = /^(?:Verified R[0-9.]+|Local R[0-9.]+ test)$/.test(name)
     badge.textContent = 'Core · ' + (verified ? 'Verified' : name.startsWith('Local R') ? 'Previous' : name)
     badge.dataset.local = String(verified)
     badge.title = 'Vice Meridian launcher · ' + (larpExe || 'No core selected') + (verified ? ' · SHA-256 verified' : '')

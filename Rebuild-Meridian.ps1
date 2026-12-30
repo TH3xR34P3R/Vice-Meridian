@@ -1,3 +1,6 @@
+param([string]$Tag = "R1.25", [switch]$TestBuild)
+$ErrorActionPreference="Stop"
+$null=& "$PSScriptRoot/Set-MeridianVersion.ps1" -Tag $Tag -Check
 $archive=Join-Path $PSScriptRoot 'ViceMeridian\launcher\src-tauri\src\virage-v0.7.3-win-x64.zip'
 if (!(Test-Path -LiteralPath $archive -PathType Leaf)) { throw 'Missing VIrage input. See BUILD.md.' }
 if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '157326c0b9a89ea5d6f0e2a7c1322a75779559e3c521ba218e2f1e714ef6be3d') { throw 'Unexpected VIrage SHA-256. See BUILD.md.' }
@@ -14,7 +17,8 @@ $env:LIB="$vc\lib\x64;$lib\ucrt\x64;$lib\um\x64"
 $env:CARGO_HOME="$root\cargo"
 $env:CARGO_TARGET_DIR="$root\target"
 Set-Location $src
-$env:VODKA_BUILD_ID='meridian-r125-test-'+(Get-FileHash "$src\crates\larp-gpu\src\mips\maintenance.rs").Hash.Substring(0,12)
+$channel=if($TestBuild){'test'}else{'release'}
+$env:VODKA_BUILD_ID='meridian-'+$Tag.ToLowerInvariant().Replace('.','')+"-$channel-"+(Get-FileHash "$src\crates\larp-gpu\src\mips\maintenance.rs").Hash.Substring(0,12)
 Remove-Item Env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS -ErrorAction SilentlyContinue
 if(Test-Path "$root\emit.rs"){
  rustc --edition=2021 "$root\emit.rs" -o "$root\emit.exe"
@@ -41,5 +45,6 @@ $env:CARGO_ENCODED_RUSTFLAGS=$remap -join [char]31
 Remove-Item Env:RUSTC_WRAPPER -ErrorAction SilentlyContinue
 cargo build --offline --release --locked -j 6
 if($LASTEXITCODE){throw 'Launcher build failed'}
+& "$root/Test-MeridianRelease.ps1" -Tag $Tag -TestBuild:$TestBuild -Launcher "$env:CARGO_TARGET_DIR\release\larp-launcher.exe" -Core $core
 Write-Output "Core $core ($len bytes)"
 Write-Output "Launcher $env:CARGO_TARGET_DIR\release\larp-launcher.exe"
