@@ -25,7 +25,7 @@ Follow the [ReShade and RenoDX installation guide](RESHADE.md) for the required 
 
 ## Screenshots
 
-[![R1.48 launcher settings, saves, mods, system tools and in-game overlays](docs/screenshots/vice-meridian-r148.jpg)](docs/screenshots/vice-meridian-r148.jpg)
+[![R1.48 launcher settings, saves, mods, system tools and in-game overlays](docs/screenshots/vice-meridian-r148-obsidian-d4b6087d.jpg)](docs/screenshots/vice-meridian-r148-obsidian-d4b6087d.jpg)
 
 Open the image at full size to read each panel. The F9 and F10 previews use sample data. The overlay numbers are illustrative and do not represent a benchmark.
 
