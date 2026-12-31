@@ -341,7 +341,13 @@ pub(crate) fn offer_meridian(config: &mut Config) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn edit(base: &Path, mut config: Config, action: Action) -> Result<(Config, Values)> {
+pub(crate) fn edit(base: &Path, config: Config, action: Action) -> Result<(Config, Values)> {
+    edit_with_gpu(base, config, action, || crate::hardware::detect().vendor_id)
+}
+
+fn edit_with_gpu(
+    base: &Path, mut config: Config, action: Action, vendor: impl FnOnce() -> Option<u32>,
+) -> Result<(Config, Values)> {
     let path = if config.paths.data_dir.as_os_str().is_empty() {
         None
     } else {
@@ -437,7 +443,7 @@ pub(crate) fn edit(base: &Path, mut config: Config, action: Action) -> Result<(C
             None
         }
         Action::Select(name) => {
-            let selected = if name == "Default" {
+            let mut selected = if name == "Default" {
                 SettingsProfile::default()
             } else {
                 config
@@ -445,6 +451,24 @@ pub(crate) fn edit(base: &Path, mut config: Config, action: Action) -> Result<(C
                     .remove(&name)
                     .context("Profile not found.")?
             };
+            // Adapt only an untouched bundled snapshot, including pre-update installs.
+            // Probe on explicit selection so startup and unrelated profiles stay unchanged.
+            if config.meridian_profile_added && name == "Natural Realism - Quality MFG" {
+                let file = parse_profile(include_str!("natural-realism-mfg.json"))?;
+                if selected == snapshot(file.launch, file.settings)
+                    && matches!(vendor(), Some(0x1002 | 0x8086))
+                {
+                    // Auto prefers FSR here and permits the title fallback without its DLLs.
+                    selected.settings.remove("upscaler");
+                    for (key, value) in [
+                        ("frame_generator", "fsr"), ("frame_generation", "2x"),
+                        ("ray_reconstruction", "off"), ("reflex", "off"),
+                    ] {
+                        selected.settings.insert(key.into(), value.into());
+                    }
+                    selected.launch.use_mfg_unlocker = false;
+                }
+            }
             switch(&mut config, name, Some(&selected));
             Some(selected)
         }
@@ -571,13 +595,38 @@ mod tests {
                 fs::write(&path, include_bytes!("natural-realism-mfg.json")).unwrap();
                 Action::Import(path)
             };
-            let (selected, values) = edit(base, config, action).unwrap();
+            let (selected, values) = edit_with_gpu(base, config, action, || Some(0x10de)).unwrap();
             assert_eq!(selected.launch.game_display, "primary");
             assert_eq!(selected.launch.resolution, "default");
             assert!(selected.launch.ultrawide);
             assert_eq!(values["frame_generation"], "3x");
             assert_eq!(values["upscaler"], "dlss");
             assert_eq!(Config::load(base).unwrap().active_profile, "Natural Realism - Quality MFG");
+        }
+    }
+
+    #[test]
+    fn bundled_gpu_choices_survive_selection_and_reload() {
+        for (vendor, edited) in [(Some(0x1002), false), (Some(0x8086), false),
+            (Some(0x10de), false), (None, false), (Some(0x1002), true)] {
+            let root = tempfile::tempdir().unwrap();
+            let base = root.path();
+            let mut c = Config::default();
+            c.paths.data_dir = base.join("data");
+            offer_meridian(&mut c).unwrap();
+            let name = "Natural Realism - Quality MFG";
+            if edited { c.profiles.get_mut(name).unwrap().launch.async_compute = false; }
+            let (selected, values) = edit_with_gpu(base, c, Action::Select(name.into()), || vendor).unwrap();
+            let fsr = !edited && matches!(vendor, Some(0x1002 | 0x8086));
+            assert_eq!(values["frame_generator"], if fsr { "fsr" } else { "dlss" });
+            assert_eq!(values["frame_generation"], if fsr { "2x" } else { "3x" });
+            assert_eq!(values.get("upscaler").map(String::as_str).unwrap_or("default"),
+                       if fsr { "default" } else { "dlss" });
+            assert_eq!(values["reflex"], if fsr { "off" } else { "boost" });
+            assert_eq!(values["ray_reconstruction"], if fsr { "off" } else { "on" });
+            assert_eq!(values["texture_quality"], "high");
+            assert_eq!(selected.launch.resolution, "default");
+            assert_eq!(Config::load(base).unwrap().launch.use_mfg_unlocker, !fsr);
         }
     }
 

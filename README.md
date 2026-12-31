@@ -9,6 +9,8 @@ Vice Meridian is a personal Windows fork built around long gameplay sessions and
 > [!WARNING]
 > **Hurricane mission** — Before starting this mission, turn off **Settings → Game → Fixes → Dynamic Weather Fix** and restart the game. Leaving it enabled can block progression. You can turn it back on afterwards. Rain Fix is independent and can stay on.
 
+Select the untouched **Natural Realism - Quality MFG** preset to apply GPU-specific settings. On Radeon and Intel GPUs, Auto upscaling uses FSR when available and falls back to the game upscaler otherwise. The preset requests FSR 2× frame generation and disables Ray Reconstruction, Reflex and the MFG Unlocker. Install AMD FidelityFX under **System → Runtimes** for FSR. NVIDIA and unidentified GPUs retain the existing preset. Active profiles, edited presets, display selection and graphics quality settings are preserved during the update.
+
 ## R1.48 downloads
 
 **Sunset** is the default for fresh installations and the F9 and F10 overlays. Existing themes and custom colours are preserved. To switch an existing installation, open **Settings → Launcher → Theme**, choose **Sunset** and restart the game.
