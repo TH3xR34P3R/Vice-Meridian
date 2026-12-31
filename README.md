@@ -1,6 +1,6 @@
 # Vice Meridian
 
-**R1.48 · Windows x64 (x86-64-v3) · VODKA 0.9.2 lineage · Classic D3D12 renderer**
+**R1.48 Sunset · Windows x64 (x86-64-v3) · VODKA 0.9.2 lineage · Classic D3D12 renderer**
 
 Vice Meridian is a personal Windows fork built around long gameplay sessions and high-speed driving into Vice City. The main goals are consistent frame delivery, timely road texture loading and compatibility with existing saves, ReShade and frame generation.
 
@@ -10,6 +10,8 @@ Vice Meridian is a personal Windows fork built around long gameplay sessions and
 > **Hurricane mission** — Before starting this mission, turn off **Settings → Game → Fixes → Dynamic Weather Fix** and restart the game. Leaving it enabled can block progression. You can turn it back on afterwards. Rain Fix is independent and can stay on.
 
 ## R1.48 downloads
+
+**Sunset** is the default for fresh installations and the F9 and F10 overlays. Existing themes and custom colours are preserved. To switch an existing installation, open **Settings → Launcher → Theme**, choose **Sunset** and restart the game.
 
 [Full ZIP](https://github.com/TH3xR34P3R/Vice-Meridian/releases/download/R1.48/Vice-Meridian-R1.48-full.zip) · [Update ZIP](https://github.com/TH3xR34P3R/Vice-Meridian/releases/download/R1.48/Vice-Meridian-R1.48-update.zip) · [Source and SHA-256 checksums](https://github.com/TH3xR34P3R/Vice-Meridian/releases/tag/R1.48)
 
@@ -25,9 +27,9 @@ Follow the [ReShade and RenoDX installation guide](RESHADE.md) for the required 
 
 ## Screenshots
 
-[![R1.48 launcher settings, saves, mods, system tools and in-game overlays](docs/screenshots/vice-meridian-r148-obsidian-d4b6087d.jpg)](docs/screenshots/vice-meridian-r148-obsidian-d4b6087d.jpg)
+[![R1.48 launcher settings, saves, mods, system tools and in-game overlays](docs/screenshots/vice-meridian-r148-sunset.jpg)](docs/screenshots/vice-meridian-r148-sunset.jpg)
 
-Open the image at full size to read each panel. The F9 and F10 previews use sample data. The overlay numbers are illustrative and do not represent a benchmark.
+Open the image at full size to read each panel. Panel 13 shows the F9 shader preparation view, including the ETA and hardware details. The F9 and F10 previews use sample data and do not represent a gameplay benchmark.
 
 ## Using this build
 

@@ -18,7 +18,7 @@ $env:CARGO_HOME="$root\cargo"
 $env:CARGO_TARGET_DIR="$root\target"
 Set-Location $src
 $channel=if($TestBuild){'test'}else{'release'}
-$env:VODKA_BUILD_ID='meridian-'+$Tag.ToLowerInvariant().Replace('.','')+"-$channel-"+(Get-FileHash "$src\crates\larp-gpu\src\mips\maintenance.rs").Hash.Substring(0,12)
+$env:VODKA_BUILD_ID='meridian-'+$Tag.ToLowerInvariant().Replace('.','')+"-$channel-"+(Get-FileHash "$src\crates\larp-overlay\src\theme.rs").Hash.Substring(0,12)
 Remove-Item Env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS -ErrorAction SilentlyContinue
 if(Test-Path "$root\emit.rs"){
  rustc --edition=2021 "$root\emit.rs" -o "$root\emit.exe"

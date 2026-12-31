@@ -254,7 +254,10 @@ impl Theme {
     /// The launcher sends `ember;accent=#f97316;...`. A named preset resets
     /// the palette. Apply overrides before choosing text for the coloured fills.
     pub fn parse(spec: &str) -> Self {
-        Self::parse_from(spec, Self::EMBER)
+        // Direct core launches use the same Sunset colours as the launcher.
+        // Keep explicit presets and legacy partial overrides intact.
+        const SUNSET: &str = "obsidian;accent=#ff88ac;accent-fg=#220e27;bg=#100f20;bg-elevated=#19172e;border=#393451;border-strong=#72658d;danger=#ff7089;fg=#fff5ef;fg-muted=#c6bddc;fg-subtle=#a199bc;ok=#53efd9;surface=#242139;surface-hover=#322d4c;warn=#ffcd78";
+        Self::parse_from(if spec.trim().is_empty() { SUNSET } else { spec }, Self::EMBER)
     }
 
     /// Mouse prompts have a fixed white shell and black outline. Start with
@@ -403,7 +406,9 @@ mod tests {
         ] {
             assert_eq!(Theme::prompt_accent(spec), Rgb::hex(0xff3ea5), "{spec}");
         }
-        assert_eq!(Theme::parse(""), Theme::EMBER);
+        assert_eq!(Theme::parse("").accent, Rgb::hex(0xff88ac));
+        assert_eq!(Theme::parse("  ").bg, Rgb::hex(0x100f20));
+        assert_eq!(Theme::parse("ember"), Theme::EMBER);
     }
 
     #[test]

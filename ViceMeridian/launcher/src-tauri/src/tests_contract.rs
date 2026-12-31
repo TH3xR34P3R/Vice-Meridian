@@ -69,12 +69,13 @@ pub(crate) fn isolated(setup: impl FnOnce(&mut Command, &Path), check: impl FnOn
 #[cfg(windows)]
 fn empty_config_has_the_windows_wire_defaults() {
     let mut defaults: serde_json::Value = serde_json::from_str(
-        r#"{
+        r##"{
         "activeProfile": "Default", "profiles": {},
         "rainFixDefaultV090": true,
+        "meridianProfileAdded": false,
         "language": "auto",
         "rememberWindowState": true,
-        "theme": {"preset": "ember", "colors": {}},
+        "theme": {"preset": "obsidian", "colors": {"bg":"#100f20","bg-elevated":"#19172e","surface":"#242139","surface-hover":"#322d4c","border":"#393451","border-strong":"#72658d","fg":"#fff5ef","fg-muted":"#c6bddc","fg-subtle":"#a199bc","accent":"#ff88ac","accent-fg":"#220e27","ok":"#53efd9","warn":"#ffcd78","danger":"#ff7089"}},
         "paths": {
             "gameDir": "", "larpExe": "", "dataDir": "", "cacheDir": "",
             "bindings": "", "shaderReplace": "", "modsDir": ""
@@ -95,7 +96,7 @@ fn empty_config_has_the_windows_wire_defaults() {
             "useMfgUnlocker": true, "mfgUnlocker": "",
             "gameDisplay": "last", "gameDisplayName": ""
         }
-    }"#,
+    }"##,
     )
     .unwrap();
     assert_eq!(to_value(Config::default()).unwrap(), defaults);

@@ -300,7 +300,7 @@ export function detectActivePreset(theme: Theme): PresetId {
   const found = ALL_PRESETS.find(
     preset => preset.id !== 'ink' && preset.backendPreset === theme.preset,
   )
-  return found ? found.id : 'ember'
+  return found ? found.id : 'sunset'
 }
 
 export function hasCustomTokenOverrides(theme: Theme): boolean {

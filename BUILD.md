@@ -37,7 +37,7 @@ Before uploading, check the actual packaged files. Set $pair and $dist to the fo
 .\Test-MeridianRelease.ps1 -Tag $tag -Launcher "$pair\Vice Meridian.exe" -Core "$pair\ViceMeridianCore.exe" -Archive @("$dist\Vice-Meridian-$tag-full.zip","$dist\Vice-Meridian-$tag-update.zip")
 ```
 
-Use the matching source archive and SHA256SUMS.txt from the release page.
+Use the attached Vice-Meridian-R1.48-source.zip and SHA256SUMS.txt for the Sunset correction. The automatically generated tag archives contain the original R1.48 snapshot.
 
 ## Local tests and GitHub drafts
 

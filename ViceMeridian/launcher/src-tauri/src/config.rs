@@ -245,6 +245,33 @@ pub struct Theme {
     pub colors: settings::Values,
 }
 
+impl Theme {
+    // Sunset uses the existing Obsidian wire ID and all 14 palette tokens.
+    // Only a missing theme gets this palette. Serde must not merge it into
+    // an existing named preset whose colors were omitted on disk.
+    fn sunset() -> Self {
+        Self {
+            preset: "obsidian".into(),
+            colors: [
+                ("accent", "#ff88ac"),
+                ("accent-fg", "#220e27"),
+                ("bg", "#100f20"),
+                ("bg-elevated", "#19172e"),
+                ("border", "#393451"),
+                ("border-strong", "#72658d"),
+                ("danger", "#ff7089"),
+                ("fg", "#fff5ef"),
+                ("fg-muted", "#c6bddc"),
+                ("fg-subtle", "#a199bc"),
+                ("ok", "#53efd9"),
+                ("surface", "#242139"),
+                ("surface-hover", "#322d4c"),
+                ("warn", "#ffcd78"),
+            ].into_iter().map(|(k,v)| (k.to_owned(),v.to_owned())).collect(),
+        }
+    }
+}
+
 impl Default for Theme {
     fn default() -> Self {
         Self {
@@ -354,7 +381,7 @@ impl Default for Config {
             active_profile: "Default".into(),
             profiles: BTreeMap::new(),
             meridian_profile_added: false,
-            theme: Theme::default(),
+            theme: Theme::sunset(),
             language: default_language(),
             remember_window_state: true,
         }
@@ -634,12 +661,15 @@ impl Config {
                 }
                 let migrated = config.migrate_profiles();
                 if !theme_preset_supported(&config.theme.preset) {
-                    let fallback = Theme::default().preset;
+                    let fallback = Theme::sunset();
                     eprintln!(
                         "Repaired invalid launcher config: theme.preset {:?} -> {:?}",
-                        config.theme.preset, fallback
+                        config.theme.preset, fallback.preset
                     );
-                    config.theme.preset = fallback;
+                    let mut repaired = fallback;
+                    repaired.colors.extend(std::mem::take(&mut config.theme.colors)
+                        .into_iter().filter(|(k,v)| valid_theme_color(k,v)));
+                    config.theme = repaired;
                     dirty = true;
                 }
                 let colors = config.theme.colors.len();
@@ -1316,6 +1346,22 @@ mod tests {
     }
 
     #[test]
+    fn sunset_defaults_preserve_saved_themes() {
+        let fresh: Config = serde_json::from_str("{}").unwrap();
+        assert_eq!(fresh.theme.preset, "obsidian");
+        assert_eq!(fresh.theme.colors.len(), 14);
+        assert_eq!(fresh.theme.colors["accent"], "#ff88ac");
+        for name in ["ember","ocean","obsidian","paper"] {
+            let saved: Config = serde_json::from_value(serde_json::json!({"theme":{"preset":name}})).unwrap();
+            assert_eq!(saved.theme.preset, name);
+            assert!(saved.theme.colors.is_empty());
+        }
+        let custom: Config = serde_json::from_str(r##"{"theme":{"preset":"ocean","colors":{"accent":"#112233"}}}"##).unwrap();
+        assert_eq!(custom.theme.colors.len(), 1);
+        assert_eq!(custom.theme.colors["accent"], "#112233");
+    }
+
+    #[test]
     fn invalid_saved_values_are_repaired_before_they_block_saves() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("launcher-config.json");
@@ -1336,8 +1382,9 @@ mod tests {
         assert_eq!(loaded.launch.mip_bias, None);
         assert_eq!(loaded.launch.card_budget, None);
         assert_eq!(loaded.launch.dstorage_cache_gb, None);
-        assert_eq!(loaded.theme.preset, "ember");
-        assert_eq!(loaded.theme.colors.len(), 1);
+        assert_eq!(loaded.theme.preset, "obsidian");
+        assert_eq!(loaded.theme.colors.len(), 14);
+        assert_eq!(loaded.theme.colors["accent"], "#ff88ac");
         assert_eq!(loaded.theme.colors["bg"], "#123abc");
         assert!(loaded.launch.rain_fix);
         assert!(loaded.rain_fix_default_v090);

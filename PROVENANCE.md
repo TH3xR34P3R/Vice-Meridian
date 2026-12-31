@@ -69,3 +69,7 @@ For issue comparisons, record the build, adapter, driver, symptom and whether ch
 - [VODKA Continued 1.1.6 beta 1](https://git.gtahub.st/ClemEsBot1/vodka-continued/commit/6b3bc01a1df8499f81d22b33fbb3b3b10b7bb34c) informed the R1.48 work on recording queues and submission overhead (lixonik) and earlier retirement of ray-tracing resources (Ibn_razzi). Vice Meridian implements these ideas in its classic renderer. Upload buffer ownership follows LarpCity #5399.
 
 The movie timing changes use the installed runtime. No movie, game installation, user profile export, save or recorded session is included. The bundled graphics preset uses the display default.
+
+## R1.48 Sunset correction
+
+The launcher, startup screen and in-game panels use the same Sunset palette on new installations. Named and customised palettes saved by existing users remain in place. The gallery uses example overlay readings.

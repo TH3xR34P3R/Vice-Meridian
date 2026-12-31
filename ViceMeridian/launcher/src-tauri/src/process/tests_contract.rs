@@ -37,14 +37,31 @@ fn expand(root: &Path, value: &str) -> String {
 type Env = BTreeMap<&'static str, &'static str>;
 
 fn basic() -> Env {
-    Env::from([
+    let mut env = Env::from([
         ("LARP_LOG", "info"),
         ("NO_COLOR", "1"),
         ("LARP_CACHE_DIR", "@/warm cache"),
         ("LARP_DATA_DIR", "@/profile"),
         ("LARP_GAME_DIR", "@/game $ 雪"),
         ("LARP_SHADER_REPLACE", "@/shader-replace"),
-    ])
+    ]);
+    #[cfg(windows)]
+    env.extend([
+        ("MIMALLOC_PURGE_DELAY", "1000"),
+        ("LARP_SUBMIT_AHEAD", "0"),
+        ("LARP_THIN_STREAM_YIELD", "1"),
+        ("LARP_DLSS_KEEP_SR", "0"),
+        ("LARP_ALIAS_SHARE", "1"),
+        ("LARP_MERIDIAN_VERTEX_SLOTS", "1"),
+        ("LARP_VM_BORROW_CHUNKS", "1"),
+        ("LARP_RT_BATCH_INDEX", "1"),
+        ("LARP_VM_FG_GAP", "1"),
+        ("LARP_VM_COMPACT_IA", "1"),
+        ("LARP_VM_RECYCLE_FENCES", "1"),
+        ("LARP_VM_FG_RECOVERY", "1"),
+        ("LARP_HITCH_MS", "100"),
+    ]);
+    env
 }
 
 fn shared() -> Env {
@@ -61,11 +78,12 @@ fn shared() -> Env {
 
 fn play() -> Env {
     let mut env = shared();
+    env.insert("VM_GAME_GAIN_DB", "0");
     env.extend([
         ("LARP_DS_TRIGGER_STRENGTH", "strong"),
         ("LARP_LAZY_PIPELINES", "0"),
         ("LARP_MNK_BINDINGS", "@/game $ 雪/bindings.ini"),
-        ("LARP_OVERLAY_THEME", "ember"),
+        ("LARP_OVERLAY_THEME", "obsidian;accent=#ff88ac;accent-fg=#220e27;bg=#100f20;bg-elevated=#19172e;border=#393451;border-strong=#72658d;danger=#ff7089;fg=#fff5ef;fg-muted=#c6bddc;fg-subtle=#a199bc;ok=#53efd9;surface=#242139;surface-hover=#322d4c;warn=#ffcd78"),
         ("LARP_RAIN_FIX", "1"),
         ("LARP_WEATHER_FIX", "1"),
     ]);
@@ -205,6 +223,7 @@ fn configured_play_and_balanced_have_distinct_environment_contracts() {
         dstorage_cache_gb: Some(0),
         ..Default::default()
     };
+    config.theme = config::Theme::default(); // Existing Ember preset with one override.
     config
         .theme
         .colors
@@ -280,6 +299,7 @@ fn configured_play_and_balanced_have_distinct_environment_contracts() {
         ("LARP_LAZY_PIPELINES", "1"),
         ("LARP_MNK_BINDINGS", "@/custom.ini"),
         ("LARP_NO_TEARING", "1"),
+        ("VM_GAME_GAIN_DB", "0"),
         ("LARP_OVERLAY_THEME", "ember;accent=#abcdef"),
         ("LARP_OWNED", "9PN4LLBR8RCH,9PLVSSH8849X"),
         ("LARP_RAIN_FIX", "0"),

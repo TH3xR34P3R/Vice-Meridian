@@ -27,3 +27,21 @@
 .boot-splash .boot-splash-word {font-size:clamp(30px,6.4vw,110px);white-space:nowrap; color:#fff1e8;letter-spacing:-.015em}
 .meridian-splash-icon {width:clamp(65px,9vw,132px);height:auto}
 .sunset-edition {color:#80fbe7;letter-spacing:.26em;font:800 clamp(11px,1.2vw,18px)/1.4 Outfit,sans-serif}
+
+:root[data-theme="sunset"] {
+  color-scheme: dark;
+  --bg: #100f20;
+  --bg-elevated: #19172e;
+  --surface: #242139;
+  --surface-hover: #322d4c;
+  --border: #393451;
+  --border-strong: #72658d;
+  --fg: #fff5ef;
+  --fg-muted: #c6bddc;
+  --fg-subtle: #a199bc;
+  --accent: #ff88ac;
+  --accent-fg: #220e27;
+  --ok: #53efd9;
+  --warn: #ffcd78;
+  --danger: #ff7089;
+}
