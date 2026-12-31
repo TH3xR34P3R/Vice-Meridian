@@ -85,6 +85,7 @@ impl<'a> Layout<'a> {
                 layout.warp(warp);
             }
             layout.pipelines(full.pipelines);
+            layout.hardware();
             layout.size.height += 14.0;
             if let Some(sample) = &full.renderer {
                 layout.renderer(sample);
@@ -153,6 +154,17 @@ impl<'a> Layout<'a> {
         self.push(gap, ROW, Block::Meter { label, value, fraction, warn });
     }
 
+    fn hardware(&mut self) {
+        let mut gap=8.0;
+        for (label,value) in hardware_rows() {
+            let width=self.size.width-2.0*PAD-text::measure(label,LABEL)-12.0;
+            for (index,line) in text::wrap(&value,VALUE,width,2).into_iter().enumerate() {
+                self.line(gap,if index==0 {label} else {""},line,false);
+                gap=1.0;
+            }
+        }
+    }
+
     fn resources(&mut self, full: &'a Full) {
         if let Some(gpu) = full.gpu_percent {
             self.meter("GPU", percent(gpu), Some(gpu / 100.0), false);
@@ -212,6 +224,7 @@ impl<'a> Layout<'a> {
         self.push(9.0, 1.0, Block::Divider);
         self.line(9.0, "Pipelines", format!("{} ready", count(p.ready)), false);
         if p.making > 0 || p.queued > 0 {
+            self.line(1.0, "ETA", super::pipeline_eta(p.making.saturating_add(p.queued)), false);
             self.line(1.0, "In progress", format!("{} building, {} queued", count(p.making), count(p.queued)), false);
         }
     }
@@ -267,6 +280,63 @@ mod tests {
                 let used = POOL_LABEL_X + text::measure(&pool.name, LABEL) + POOL_GAP + text::measure("100.0", VALUE);
                 assert!(used <= column);
             }
+        }
+    }
+}
+
+type HardwareRows = Vec<(&'static str,String)>;
+
+// Never query Windows volume information on the rendering thread.
+fn hardware_rows() -> HardwareRows {
+    use std::sync::{OnceLock,RwLock};
+    static ROWS: OnceLock<RwLock<HardwareRows>>=OnceLock::new();
+    let rows=ROWS.get_or_init(|| {
+        let initial:HardwareRows=[("CPU","CPU"),("GPU","GPU"),("Driver","DRIVER"),("OS","OS"),
+            ("System RAM","RAM"),("Memory","DIMMS"),("Core disk","CORE_DISK"),("Game disk","GAME_DISK")]
+            .into_iter().filter_map(|(label,key)|{
+                let v=std::env::var(format!("MERIDIAN_HW_{key}")).ok()?;
+                (!v.is_empty() && !v.contains(['\\','/','\n','\r'])).then_some((label,v))
+            }).collect();
+        #[cfg(windows)]
+        if !initial.is_empty() {
+            let mut values=initial.clone();
+            let _=std::thread::Builder::new().name("meridian-hardware".into()).spawn(move||loop{
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                for (label,value) in &mut values { refresh_usage(label,value); }
+                if let Some(lock)=ROWS.get() {
+                    if let Ok(mut current)=lock.write() {*current=values.clone();}
+                }
+            });
+        }
+        RwLock::new(initial)
+    });
+    rows.try_read().map(|v|v.clone()).unwrap_or_default()
+}
+
+#[cfg(windows)]
+fn refresh_usage(label:&str,value:&mut String) {
+    #[repr(C)]
+    #[derive(Default)]
+    struct Memory {length:u32,load:u32,total:u64,available:u64,remaining:[u64;5]}
+    #[link(name="kernel32")]
+    unsafe extern "system" {
+        fn GlobalMemoryStatusEx(m:*mut Memory)->i32;
+        fn GetDiskFreeSpaceExW(root:*const u16,free:*mut u64,total:*mut u64,all:*mut u64)->i32;
+    }
+    if label=="System RAM" {
+        let mut m=Memory{length:std::mem::size_of::<Memory>() as u32,..Memory::default()};
+        // SAFETY: initialized MEMORYSTATUSEX of the required size.
+        if unsafe{GlobalMemoryStatusEx(&mut m)}!=0 {
+            *value=format!("{:.1} of {:.1} GiB",gb(m.total.saturating_sub(m.available)),gb(m.total));
+        }
+    } else if matches!(label,"Core disk"|"Game disk") {
+        let Some((prefix,_))=value.split_once(" | ") else{return};
+        let Some(letter)=prefix.as_bytes().first().filter(|b|b.is_ascii_alphabetic()) else{return};
+        let root=[*letter as u16,58,92,0];
+        let (mut free,mut total)=(0u64,0u64);
+        // SAFETY: terminated local drive root and valid output pointers.
+        if unsafe{GetDiskFreeSpaceExW(root.as_ptr(),&mut free,&mut total,std::ptr::null_mut())}!=0 {
+            *value=format!("{prefix} | {:.0} of {:.0} GiB free",gb(free),gb(total));
         }
     }
 }

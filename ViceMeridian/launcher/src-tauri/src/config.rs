@@ -334,6 +334,8 @@ pub struct Config {
     #[serde(rename = "activeProfile", alias = "active_profile")]
     pub active_profile: String,
     pub profiles: BTreeMap<String, SettingsProfile>,
+    #[serde(default, rename = "meridianProfileAdded")]
+    pub meridian_profile_added: bool,
     pub theme: Theme,
     #[serde(default = "default_language")]
     pub language: String,
@@ -351,6 +353,7 @@ impl Default for Config {
             rain_fix_default_v090: true,
             active_profile: "Default".into(),
             profiles: BTreeMap::new(),
+            meridian_profile_added: false,
             theme: Theme::default(),
             language: default_language(),
             remember_window_state: true,

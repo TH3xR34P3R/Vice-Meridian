@@ -155,7 +155,8 @@ function renderFactsBarInner(): string {
   const fact = (id: string, status: 'ok' | 'warn' | 'idle', label: string, detail: string, action: string, button: string): string => `
     <div class="fact-item ${status}" id="fact-${id}">
       <span class="fact-mark" aria-hidden="true">${status === 'ok' ? icons.check : status === 'warn' ? icons.warn : icons.clock}</span>
-      <div><h3>${esc(label)}</h3><p><bdi>${esc(detail)}</bdi></p></div>
+      <div><h3>${esc(label)}</h3><p><bdi>${esc(detail)}</bdi></p>
+        ${id === 'shaders' ? '<button type="button" class="btn sm ghost" data-process="shaders" data-clean="true">Clean &amp; Rebuild Shaders</button>' : ''}</div>
       <button type="button" class="btn sm${id === 'shaders' && !ready ? '' : ' ghost'}" id="fact-action-${id}" ${action}
         aria-label="${esc(label)} · ${esc(button)}">${esc(button)}</button>
     </div>`

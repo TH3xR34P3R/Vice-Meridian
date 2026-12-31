@@ -923,7 +923,7 @@ fn worker_threads(
     let wanted = jobs.map_or_else(
         || {
             // AMD's compiler (`amdxc64`) crashed with more at once (larp #208).
-            let n = (logical * 3 / 4).clamp(2, 24);
+            let n = (if logical >= 10 && !amd { logical - 1 } else { logical * 3 / 4 }).clamp(2, 24);
             if amd { n.min(8) } else { n }
         },
         |j| j.clamp(1, 24),
@@ -1315,6 +1315,7 @@ mod tests {
         // With pipelines: the runtime's worker count at most, then the
         // commit headroom's slots.
         assert_eq!(worker_threads(None, 32, true, false, |n| n), 24);
+        assert_eq!(worker_threads(None, 12, true, false, |n| n), 11);
         assert_eq!(worker_threads(None, 8, true, false, |n| n), 6);
         assert_eq!(worker_threads(None, 32, true, false, |n| n.min(3)), 3);
         assert_eq!(worker_threads(Some(64), 32, true, false, |n| n.min(4)), 4);

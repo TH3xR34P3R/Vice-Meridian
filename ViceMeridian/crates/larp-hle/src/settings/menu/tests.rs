@@ -541,6 +541,15 @@ neural_rendering_preset = B
     std::fs::write(&s.path, launcher).unwrap();
     s.file = file::File::parse(launcher);
     s.opts = options(&s.path, &s.file);
+    // Legacy profile values must never expose the direct renderer in F10.
+    fn check_graphics(s: &mut State) {
+        select(s, Tab::Graphics, Item::Option("upscaler"));
+        assert!(!s.menu.items.iter().flatten().any(|item|
+            matches!(item, Item::Option(key) if key.starts_with("neural_rendering"))));
+        assert!(!s.menu.shown.as_ref().unwrap().rows.iter().any(|row|
+            matches!(row, Row::Heading { title, .. } if title.as_str() == "Experimental")));
+    }
+    check_graphics(&mut s);
     let find = |target| s.opts.iter().position(|o| o.def.target == target).unwrap();
     let on = find(OptionTarget::NeuralRendering);
     let scale = find(OptionTarget::NeuralRenderingScale);
@@ -581,6 +590,7 @@ neural_rendering_preset = B
     assert!(!nr::auto_mask());
     assert_eq!(nr::preset(), nr::PRESET_B);
     change(&mut s, on, Some(1));
+    check_graphics(&mut s);
     change(&mut s, scale, Some(2));
     change(&mut s, passes, Some(2));
     change(&mut s, style, Some(2));

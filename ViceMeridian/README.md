@@ -427,3 +427,10 @@ VODKA is licensed under **GPL-3.0-or-later**. Third-party source retains its ups
 - **lobomfz** documented the light bar's effect target and the haptics mix group (VIctory-xmem #273). **vingt-2/dualsense-companion** (MIT), **egormanga/SAxense** and **Nielk1's TriggerEffectGenerator** informed the Bluetooth audio and trigger formats.
 - **DropItLikeItsHot** (DILIH, `RicerBoy/DropItLikeItsHot`, GPL-3.0-or-later) provided `LARP_FILLED_LEVELS` (`#764`) and `DILIH_CULL_FIRST` (`cullwatch`), ported as `cullfirst` (`LARP_CULL_FIRST`) to wait for depth-pyramid and culling pipelines.
 - **MiniXS** (`Androtim/MiniXS`, GPL-3.0-or-later) and **Boxon** (`CaullenOmdahl/Boxon`, GPL-3.0-or-later) provided the `descriptor::remake` / `with_host_or_pending` fixes (`#469`/`#471`) and 64-way address-striped `watch.rs` + 4 KiB dirty tracking + 2 MiB `cold_skip` + hybrid `frame.rs` spin-sleep + dynamic MMCSS `"Games"` worker boost (`MiniXS #482`).
+
+### R1.35 upstream credits
+
+- [MandyFR and contributors](https://github.com/MandyFR/mandy/commit/4ce372829aa0c30bbee93fba983f797cb9696f5e) and [EngineHook](https://git.gtahub.st/system/EngineHook-archive) for script repairs and frame timing. Mandy also contributed the GPU resource descriptor and copy fence corrections.
+- [Sinkleberg and Vodka-Continued contributors](https://git.gtahub.st/ClemEsBot1/vodka-continued/commit/c978c8851fe659db5a63454476f54d959ac47920) for deferred pipeline preparation.
+
+These GPL-3.0-or-later adaptations add local script clock diagnostics and memory pressure checks. Set `MERIDIAN_SCRIPT_TIME=0` or `LARP_PRELOAD_LATER=0` to disable the respective timing or deferred pipeline changes for comparison.

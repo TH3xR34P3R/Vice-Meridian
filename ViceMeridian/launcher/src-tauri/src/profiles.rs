@@ -219,6 +219,10 @@ fn read_profile(path: &Path) -> Result<ProfileFile> {
     let json = std::str::from_utf8(&bytes)
         .context("invalid-profile")?
         .trim_start_matches('\u{feff}');
+    parse_profile(json)
+}
+
+fn parse_profile(json: &str) -> Result<ProfileFile> {
     // Check syntax first, even for non-object roots and trailing input.
     let raw = serde_json::from_str::<&RawValue>(json).context("invalid-profile")?;
     ensure!(raw.get().starts_with('{'), "profile-root");
@@ -322,6 +326,19 @@ fn snapshot(launch: LaunchOptions, settings: Values) -> SettingsProfile {
     profile.store_overlay();
     profile.store_defaults();
     profile
+}
+
+// Install once as an inactive choice. The marker travels with the normal
+// config save so deleting or renaming the preset remains a user decision.
+pub(crate) fn offer_meridian(config: &mut Config) -> Result<()> {
+    if config.meridian_profile_added { return Ok(()); }
+    let file = parse_profile(include_str!("natural-realism-mfg.json"))?;
+    valid_name(&file.name)?;
+    if available_name(config, &file.name).is_ok() {
+        config.profiles.insert(file.name, snapshot(file.launch, file.settings));
+    }
+    config.meridian_profile_added = true;
+    Ok(())
 }
 
 pub(crate) fn edit(base: &Path, mut config: Config, action: Action) -> Result<(Config, Values)> {
@@ -515,6 +532,68 @@ pub(crate) fn export(config: Config, path: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bundled_preset_is_optional_and_tracks_the_selected_screen() {
+        let mut c = Config::default();
+        c.launch.resolution = "1920x1080".into();
+        let original = c.launch.clone();
+        offer_meridian(&mut c).unwrap();
+        assert_eq!(c.active_profile,"Default");
+        assert_eq!(c.launch,original);
+        let name = "Natural Realism - Quality MFG";
+        let launch = &c.profiles[name].launch;
+        assert_eq!(launch.resolution,"default");
+        assert!(launch.ultrawide);
+        for (w,h) in [(1920,1080),(2560,1440),(3440,1440),(3840,2160),(5120,1440)] {
+            assert_eq!(crate::hardware::auto_output(&launch.console,launch.ultrawide,Some((w,h))),format!("{w}x{h}"));
+        }
+        c.profiles.remove(name);
+        let mut saved: Config = serde_json::from_value(serde_json::to_value(&c).unwrap()).unwrap();
+        offer_meridian(&mut saved).unwrap();
+        assert!(saved.profiles.is_empty());
+    }
+
+    #[test]
+    fn bundled_and_imported_profiles_preserve_the_local_monitor() {
+        for bundled in [false, true] {
+            let root = tempfile::tempdir().unwrap();
+            let base = root.path();
+            let mut config = Config::default();
+            config.paths.data_dir = base.join("data");
+            config.launch.game_display = "primary".into();
+            config.launch.resolution = "1920x1080".into();
+            let action = if bundled {
+                offer_meridian(&mut config).unwrap();
+                Action::Select("Natural Realism - Quality MFG".into())
+            } else {
+                let path = base.join("shared.json");
+                fs::write(&path, include_bytes!("natural-realism-mfg.json")).unwrap();
+                Action::Import(path)
+            };
+            let (selected, values) = edit(base, config, action).unwrap();
+            assert_eq!(selected.launch.game_display, "primary");
+            assert_eq!(selected.launch.resolution, "default");
+            assert!(selected.launch.ultrawide);
+            assert_eq!(values["frame_generation"], "3x");
+            assert_eq!(values["upscaler"], "dlss");
+            assert_eq!(Config::load(base).unwrap().active_profile, "Natural Realism - Quality MFG");
+        }
+    }
+
+    #[test]
+    fn bundled_preset_preserves_matching_user_profiles() {
+        let mut c = Config::default();
+        c.active_profile = "natural realism - quality mfg".into();
+        offer_meridian(&mut c).unwrap();
+        assert!(c.profiles.is_empty());
+        let mut existing = Config::default();
+        let name = "Natural Realism - Quality MFG";
+        existing.profiles.insert(name.into(),snapshot(LaunchOptions::default(),Values::new()));
+        let before = existing.profiles.clone();
+        offer_meridian(&mut existing).unwrap();
+        assert_eq!(existing.profiles,before);
+    }
 
     // On Linux, loading fills paths the player left empty and records them as
     // automatic. Compare what would be stored, as `Config::save` does.

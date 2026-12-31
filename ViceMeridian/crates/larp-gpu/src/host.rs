@@ -14593,7 +14593,10 @@ impl Host {
         if COPIES_UNSIGNALLED.swap(false, Ordering::Relaxed) {
             let value = self.copy_sent.load(Ordering::Acquire) + 1;
             // SAFETY: our queue and its fence.
-            if let Err(e) = unsafe { self.copy_queue.Signal(&self.copy_fence, value) } {
+            if let Err(e) = signal_again(
+            || unsafe { self.copy_queue.Signal(&self.copy_fence, value) },
+            || unsafe { self.device.GetDeviceRemovedReason() }.is_ok(),
+        ) {
                 fail_hr(e.code(), format_args!("the copy queue's fence could not be signalled ({e})"));
             }
             self.copy_sent.store(value, Ordering::Release);
@@ -15151,14 +15154,7 @@ impl Host {
         // The GPU detiles' scratch outputs, each arena once: the hold beside
         // each buffer keeps its arena alive until this
         // submission has finished, as the upload buffers above.
-        let (gpu_holds, _gpu_bytes) = dedup_buffers_by_key(
-            gpu_holds,
-            |(buffer, _)| buffer.as_raw() as usize,
-            |(buffer, _)| {
-                // SAFETY: live D3D12 buffer resource.
-                usize::try_from(unsafe { buffer.GetDesc() }.Width).unwrap_or(usize::MAX)
-            },
-        );
+        let gpu_holds = dedup_buffers_by_key(gpu_holds, |(buffer, _)| buffer.as_raw() as usize);
         for hold in gpu_holds {
             retire(hold);
         }
@@ -22571,6 +22567,7 @@ impl Meter {
         };
         if let Some(before) = self.presented.replace(now) {
             let dt_us = (now - before).as_micros().min(u128::from(u32::MAX)) as u32;
+            crate::mips::pace::presented(dt_us);
             if let (Some(trace), Some(start)) = (&mut self.approach, start) {
                 if let Some(batch) = trace.push(before, start, now, frame_id, frame_draws, h_us[HITCH_PREP], h_us[HITCH_THIN_WAIT]) {
                     tracing::info!(frames = %batch, "VM I404 v1");
@@ -22582,7 +22579,9 @@ impl Meter {
                     ])
                 {
                     let (submitted, finished) = submissions();
+                    let [video_frames, video_uploads, video_max_us, video_failed, video_gap_us, video_queue_us, video_superseded, video_skipped, video_direct, video_waits, video_wait_us, video_timeouts, video_skip_requests] = crate::texevents::video_sample();
                     tracing::info!(
+                        video_frames, video_uploads, video_max_us, video_failed, video_gap_us, video_queue_us, video_superseded, video_skipped, video_direct, video_waits, video_wait_us, video_timeouts, video_skip_requests,
                         end_seq, gpu_wait_us, heapfeed_us, pso_us, residency_us, card_copies, card_barriers,
                         submitted, finished, cpu_total_us = approach::process_us(),
                         mip_requested_total = crate::mips::TRACE_READ_BYTES.load(Ordering::Relaxed),
@@ -27320,23 +27319,25 @@ mod borderless_tests {
     }
 }
 
-/// Deduplicates upload buffers by key and sums each unique buffer's width
-/// once (larpcity/larp#5399).
+/// Keep the first hold per arena. The reaper owns byte accounting, so
+/// submission does not need a driver GetDesc call per unique resource.
+/// Most small batches reuse one arena. Allocate a set only on divergence.
 fn dedup_buffers_by_key<T>(
     buffers: impl IntoIterator<Item = T>,
     mut key_of: impl FnMut(&T) -> usize,
-    mut bytes_of: impl FnMut(&T) -> usize,
-) -> (Vec<T>, usize) {
-    let mut seen = FastSet::default();
-    let mut unique = Vec::new();
-    let mut total_bytes = 0usize;
+) -> Vec<T> {
+    let mut buffers = buffers.into_iter();
+    let Some(first) = buffers.next() else { return Vec::new() };
+    let first_key = key_of(&first);
+    let mut unique = vec![first];
+    let mut others = FastSet::default();
     for buffer in buffers {
-        if seen.insert(key_of(&buffer)) {
-            total_bytes = total_bytes.saturating_add(bytes_of(&buffer));
+        let key = key_of(&buffer);
+        if key != first_key && others.insert(key) {
             unique.push(buffer);
         }
     }
-    (unique, total_bytes)
+    unique
 }
 
 /// Retires each distinct upload `ID3D12Resource` once, by raw COM pointer:
@@ -27346,14 +27347,7 @@ fn dedup_buffers_by_key<T>(
 /// one retirement each counts each unique buffer's width once. `retire`
 /// itself is unchanged (larpcity/larp#5399).
 fn retire_unique_upload_buffers(buffers: impl IntoIterator<Item = ID3D12Resource>) {
-    let (unique, _bytes) = dedup_buffers_by_key(
-        buffers,
-        |b| b.as_raw() as usize,
-        |b| {
-            // SAFETY: live D3D12 buffer resource.
-            usize::try_from(unsafe { b.GetDesc() }.Width).unwrap_or(usize::MAX)
-        },
-    );
+    let unique = dedup_buffers_by_key(buffers, |b| b.as_raw() as usize);
     for buffer in unique {
         retire(buffer);
     }
@@ -27428,6 +27422,13 @@ mod mips_retire_batch_tests {
     use super::dedup_buffers_by_key;
 
     #[test]
+    fn r148_repeated_arena_preserves_first_hold_and_order() {
+        let input = [(0,1), (0,2), (7,3), (7,4), (0,5), (8,6)];
+        assert_eq!(dedup_buffers_by_key(input, |b| b.0), [(0,1), (7,3), (8,6)]);
+        assert_eq!(dedup_buffers_by_key([9usize; 128], |n| *n), [9]);
+    }
+
+    #[test]
     fn deduplicates_upload_buffers_and_counts_unique_bytes_once() {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         struct Buf {
@@ -27440,13 +27441,15 @@ mod mips_retire_batch_tests {
         let arena_c = Buf { ptr: 0x3000, bytes: 32 << 20 };
 
         let input = [arena_a, arena_a, own_b, arena_a, arena_c, own_b];
-        let (unique, total_bytes) = dedup_buffers_by_key(input, |b| b.ptr, |b| b.bytes);
+        let unique = dedup_buffers_by_key(input, |b| b.ptr);
+        let total_bytes: usize = unique.iter().map(|b| b.bytes).sum();
 
         assert_eq!(unique, vec![arena_a, own_b, arena_c]);
         assert_eq!(total_bytes, (32 + 12 + 32) << 20);
 
-        let (empty, empty_bytes) = dedup_buffers_by_key(Vec::<Buf>::new(), |b| b.ptr, |b| b.bytes);
+        let empty = dedup_buffers_by_key(Vec::<Buf>::new(), |b| b.ptr);
         assert!(empty.is_empty());
+        let empty_bytes: usize = empty.iter().map(|b| b.bytes).sum();
         assert_eq!(empty_bytes, 0);
     }
 }
@@ -28332,4 +28335,38 @@ mod fault_address_tests {
         let va = sign_extended_fault(raw).unwrap_or(raw);
         assert_eq!(fault_in(va, source), " (fault at source +0x40000)");
     }
+}
+
+// Adapted from MandyFR/mandy 4ce37282, GPL-3.0-or-later.
+fn signal_again<E: std::fmt::Display>(
+    mut signal: impl FnMut() -> Result<(), E>,
+    there: impl FnOnce() -> bool,
+) -> Result<(), E> {
+    signal().or_else(|e| {
+        if !there() {
+            return Err(e);
+        }
+        tracing::warn!("a queue's fence could not be signalled ({e}): once more");
+        signal()
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn a_failed_signal_is_tried_once_more_only_on_a_live_device() {
+    let run = |fails: u32, there: bool| {
+        let mut calls = 0;
+        let result = signal_again(
+            || {
+                calls += 1;
+                if calls <= fails { Err(calls) } else { Ok(()) }
+            },
+            || there,
+        );
+        (result, calls)
+    };
+    assert_eq!(run(1, true), (Ok(()), 2));
+    assert_eq!(run(2, true), (Err(2), 2));
+    assert_eq!(run(1, false), (Err(1), 1));
+    assert_eq!(signal_again(|| Ok::<_, u32>(()), || panic!("not asked after a success")), Ok(()));
 }

@@ -218,7 +218,7 @@ mod carriers {
     static COUNTS: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
 
     pub(super) fn count(which: usize, n: u64) {
-        COUNTS[which].fetch_add(n, Relaxed);
+        if n != 0 { COUNTS[which].fetch_add(n, Relaxed); }
     }
 
     pub(super) fn counts() -> [u64; 5] {
@@ -943,7 +943,12 @@ impl ReadyQueue {
         if self.idle == 0 || self.queue.is_empty() {
             return 0;
         }
-        let demanded = self.queue.iter().filter(|r| r.demanded()).count();
+        // VODKA Continued 6b3bc01 (lixonik), adapted to the recorder:
+        // stop reading shared state as soon as every sleeper has work.
+        let demanded = self.queue.iter().filter(|r| r.demanded()).take(self.idle).count();
+        if demanded == self.idle {
+            return self.idle;
+        }
         let speculative = self.queue.len() - demanded;
         if speculative == 0 {
             return demanded.min(self.idle);
@@ -7990,6 +7995,7 @@ mod reserve_tests {
         assert_eq!(ready.takers(|| room(0)), 1);
         ready.queue.push_front(waited);
         assert_eq!(ready.takers(|| room(0)), 2);
+        assert_eq!(ready.takers(|| panic!("all sleepers covered")), 2);
         ready.idle = 6;
         ready.queue.push_back(placed);
         assert_eq!(ready.takers(|| room(0)), 3);

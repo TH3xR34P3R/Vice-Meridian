@@ -3564,7 +3564,9 @@ extern "system" fn planes_written_back(player: u64, b: u64, c: u64, d: u64) -> u
         larp_hle::texevents::video_skipped(VideoSkip::SetIndex);
         return result;
     }
-    let mut present = Vec::with_capacity(planes);
+    // The supported player has five planes. Keep the decode callback allocation-free.
+    let mut present = [(0u32, 0usize); 5];
+    let mut used = 0;
     for plane in 0..planes {
         // SAFETY: as above: the set's planes, 16 bytes each.
         let (buffer, allocate) = unsafe {
@@ -3572,10 +3574,12 @@ extern "system" fn planes_written_back(player: u64, b: u64, c: u64, d: u64) -> u
             (at.cast::<u64>().read_unaligned(), at.add(8).cast::<u32>().read_unaligned())
         };
         if allocate != 0 && buffer != 0 {
-            present.push((plane as u32, buffer as usize));
+            if used == present.len() { return result; }
+            present[used] = (plane as u32, buffer as usize);
+            used += 1;
         }
     }
-    larp_hle::texevents::video_written(pager_windows(), player as usize, set, &present);
+    larp_hle::texevents::video_written(pager_windows(), player as usize, set, &present[..used]);
     result
 }
 

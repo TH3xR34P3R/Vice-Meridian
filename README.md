@@ -1,23 +1,23 @@
 # Vice Meridian
 
-**R1.25 · Windows x64 (x86-64-v3) · VODKA 0.9.2 lineage · Classic D3D12 renderer**
+**R1.48 · Windows x64 (x86-64-v3) · VODKA 0.9.2 lineage · Classic D3D12 renderer**
 
 Vice Meridian is a personal Windows fork built around long gameplay sessions and high-speed driving into Vice City. The main goals are consistent frame delivery, timely road texture loading and compatibility with existing saves, ReShade and frame generation.
 
-[Screenshots](#screenshots) · [Release history](#release-history) · [Upstream credits](#upstream-credits) · [R1.25 settings](#r125-settings) · [Drive results](#drive-results) · [Build instructions](BUILD.md)
+[Screenshots](#screenshots) · [Release history](#release-history) · [Upstream credits](#upstream-credits) · [R1.48 settings](#r148-settings) · [Drive results](#drive-results) · [Build instructions](BUILD.md)
 
 > [!WARNING]
 > **Hurricane mission** — Before starting this mission, turn off **Settings → Game → Fixes → Dynamic Weather Fix** and restart the game. Leaving it enabled can block progression. You can turn it back on afterwards. Rain Fix is independent and can stay on.
 
-## R1.25 downloads
+## R1.48 downloads
 
-[Full ZIP](https://github.com/TH3xR34P3R/Vice-Meridian/releases/download/R1.25/Vice-Meridian-R1.25-full.zip) · [Update ZIP](https://github.com/TH3xR34P3R/Vice-Meridian/releases/download/R1.25/Vice-Meridian-R1.25-update.zip) · [Source and SHA-256 checksums](https://github.com/TH3xR34P3R/Vice-Meridian/releases/tag/R1.25)
+[Full ZIP](https://github.com/TH3xR34P3R/Vice-Meridian/releases/download/R1.48/Vice-Meridian-R1.48-full.zip) · [Update ZIP](https://github.com/TH3xR34P3R/Vice-Meridian/releases/download/R1.48/Vice-Meridian-R1.48-update.zip) · [Source and SHA-256 checksums](https://github.com/TH3xR34P3R/Vice-Meridian/releases/tag/R1.48)
 
-R1.25 targets long frames while driving into dense city areas. It keeps the existing resolution, ray tracing, texture quality and frame generation settings. The changes since R1.17 are listed in the [release history](#release-history). No matched R1.25 drive result is available yet.
+R1.48 reduces the work involved in submitting graphics commands and reclaims idle ray-tracing buffers as VRAM fills. It preserves the R1.47 playback improvements and the existing graphics defaults. The city performance changes have not yet been measured on a matched route.
 
-Windows **Properties → Details** shows **File version 1.25.0.0** and **Product version 1.25.0** for both executables. The launcher description is **Vice Meridian** and the core description is **Vice Meridian Core**. Earlier R1.25 downloads showed the upstream version or left these fields blank. The corrected pair is in the same release.
+Windows **Properties → Details** shows **File version 1.48.0.0** and **Product version 1.48.0** for both executables. The launcher description is **Vice Meridian** and the core description is **Vice Meridian Core**.
 
-After installing, open **System → Health** and look for **Build · R1.25**. The launcher checks the selected core against its embedded SHA-256. If the badge says **Previous** or **Unknown**, check **System → Runtimes → Core folder** and restore both executables from the same ZIP.
+After installing, open **System → Health** and look for **Build · R1.48**. The launcher checks the selected core against its embedded SHA-256. If the badge says **Previous** or **Unknown**, check **System → Runtimes → Core folder** and restore both executables from the same ZIP.
 
 ## Optional neural rendering
 
@@ -25,31 +25,14 @@ Follow the [ReShade and RenoDX installation guide](RESHADE.md) for the required 
 
 ## Screenshots
 
-**R1.17 launcher** · Graphics settings at 3440 × 1440
+[![R1.48 launcher settings, saves, mods, system tools and in-game overlays](docs/screenshots/vice-meridian-r148.jpg)](docs/screenshots/vice-meridian-r148.jpg)
 
-[![Vice Meridian R1.17 graphics profile and frame generation controls](docs/screenshots/launcher.png)](docs/screenshots/launcher.png)
-
-**R1.17 in-game overlays** · Select any screenshot to view it at 3440 × 1440. The numbers show one stationary scene with the active profile.
-
-**F9 · Detailed performance** shows frame times, memory use and renderer activity. Press F9 to cycle through compact, detailed and hidden views.
-
-[![Detailed F9 performance panel with frame-time graph and renderer metrics](docs/screenshots/f9-detailed.jpg)](docs/screenshots/f9-detailed.jpg)
-
-**F10 · Graphics settings** opens the in-game menu for upscaling, frame generation and controls.
-
-[![F10 graphics menu with DLSS and frame generation options](docs/screenshots/f10-graphics.jpg)](docs/screenshots/f10-graphics.jpg)
-
-<details>
-<summary>F9 · Compact performance view</summary>
-
-[![Compact F9 overlay with FPS and frame-time graph](docs/screenshots/f9-compact.jpg)](docs/screenshots/f9-compact.jpg)
-
-</details>
+Open the image at full size to read each panel. The F9 and F10 previews use sample data. The overlay numbers are illustrative and do not represent a benchmark.
 
 ## Using this build
 
-- **First installation** — Download [R1.25 Full](https://github.com/TH3xR34P3R/Vice-Meridian/releases/download/R1.25/Vice-Meridian-R1.25-full.zip) and extract the entire ZIP into an empty folder. Keep `shader-replace` beside `ViceMeridianCore.exe`. Select your game folder, then install or verify Agility and SDL3 under **System → Runtimes**.
-- **Updating an existing installation** — Close the game and launcher, back up your folder and any customised `Meridian-Performance.ini`, then extract [R1.25 Update](https://github.com/TH3xR34P3R/Vice-Meridian/releases/download/R1.25/Vice-Meridian-R1.25-update.zip) over it. Replace both executables together. Full and Update include the matching shader pack. Back up custom shaders before extraction. If you have an incompatible pack, move the old folder aside first. Clear any stale shader folder override under **Settings → Advanced → Overrides** to use the included pack. Check the core verification badge before playing.
+- **First installation** — Download [R1.48 Full](https://github.com/TH3xR34P3R/Vice-Meridian/releases/download/R1.48/Vice-Meridian-R1.48-full.zip) and extract the entire ZIP into an empty folder. Keep `shader-replace` beside `ViceMeridianCore.exe`. Select your game folder, then install or verify Agility and SDL3 under **System → Runtimes**.
+- **Updating an existing installation** — Close the game and launcher, back up your folder and any customised `Meridian-Performance.ini`, then extract [R1.48 Update](https://github.com/TH3xR34P3R/Vice-Meridian/releases/download/R1.48/Vice-Meridian-R1.48-update.zip) over it. Replace both executables together. Full and Update include the matching shader pack. Back up custom shaders before extraction. If you have an incompatible pack, move the old folder aside first. Clear any stale shader folder override under **Settings → Advanced → Overrides** to use the included pack. Check the core verification badge before playing.
 - **Building from Git** — Start with [BUILD.md](BUILD.md). This is a filtered source snapshot. The offline toolchain, VIrage build archive, runtime DLLs and game files must be supplied separately. For a local build, use the shader pack from the matching compiled ZIP. The update ZIP alone cannot provision a fresh installation.
 - **Managing updates** — The launcher and core use manual ZIP updates. Optional components have separate installation and repair controls.
 - **Save migration** — The launcher can import older save trees, including compatible VODKA saves. The [importer](ViceMeridian/launcher/src-tauri/src/save_import.rs) stages the incoming tree on the destination volume and rolls back if the final rename fails. Keep a separate backup.
@@ -86,13 +69,18 @@ The first Git commit here captures the R1.17 source. This history reconstructs t
 | **R1.23** | Added background preparation of empty GPU buffers. The drawing thread still validates the resource and performs the first upload. Preparation pauses under memory pressure and falls back to normal allocation on a miss. |
 | **R1.24** | Paced texture upgrades, coalesced changed 4 KiB ranges, reused frame generation inputs across picture sizes and adjusted read-buffer retention to available memory. Health now shows the selected core build. Runtimes puts the core folder first. Fixed stale verification and diagnostics labels. |
 | **R1.25** | Added priority recovery for returning textures and a time budget for background texture relocation. Verified secondary mip bias handling. Added opt-in AMD lighting and Intel compiler trials for issue reports. |
+| **R1.26–R1.29** | Improved texture streaming and added per-stream timing diagnostics for in-game movies. |
+| **R1.30–R1.34** | Added shader cleanup and preparation estimates, moved neural rendering controls to ReShade and RenoDX, and introduced background video decoding. |
+| **R1.35–R1.38** | Added script timing repairs, deferred pipeline preparation, extended hardware reporting and a bundled Natural Realism - Quality MFG profile that follows the display resolution by default. |
+| **R1.39–R1.47** | Improved frame handoff and thread priority restoration. Overlapping 30 FPS clips can prepare frames sooner and avoid automatic catch-up seeks during their first 30 frames. Some in-world TV clips may still pause. |
+| **R1.48** | Limited queue scans once every idle recorder has work, removed redundant resource queries during upload retirement and added gradual trimming of unused ray-tracing buffers near the VRAM reserve. |
 
 ## Launcher and in-game features
 
 | Area | What is available |
 | --- | --- |
 | Interface | Synthwave launcher, icon, startup artwork and matching native overlays. Release identity is checked locally. Dead community links and the discontinued launcher update flow were removed. |
-| Runtime management | [Runtime inventory](ViceMeridian/launcher/src-tauri/src/runtimes.rs), integrity checks, repair controls and local configuration. Historical packages targeted ReShade 6.9.1.2251 and Universal MFG-Unlocker 1.8.1.72. The filtered R1.25 update leaves installed DLLs in place. |
+| Runtime management | [Runtime inventory](ViceMeridian/launcher/src-tauri/src/runtimes.rs), integrity checks, repair controls and local configuration. Historical packages targeted ReShade 6.9.1.2251 and Universal MFG-Unlocker 1.8.1.72. The filtered R1.48 update leaves installed DLLs in place. |
 | Neural rendering | [RenoDX integration](ViceMeridian/launcher/src-tauri/src/reno.rs) manages ReShade-side settings such as chained history, pass count, intensity, colour and structure. The setup separates neural rendering from the MFG unlock controls. Availability depends on installed components. |
 | Widescreen | [VM-Title.fx](ViceMeridian/portable/reshade-shaders/Shaders/VM-Title.fx) handles the Player screen and recognised loading artwork. With ReShade, its headers and ultrawide enabled, use `loading_art = fit` in `ultrawide/uw-options.ini`. It preserves the centre and stretches the outer edges. New scenes can use the same detection logic. |
 | Performance | **F9** cycles performance views. The expanded view reports base frame timings, waits, draws and resource activity. **System → Benchmark** uses [VIrage 0.7.3](ViceMeridian/launcher/src-tauri/src/benchmark.rs) in a provisioned build. |
@@ -137,11 +125,17 @@ Mandy’s [native notice](https://github.com/MandyFR/mandy/blob/24960c01012159e6
 
 See the [revision notes](PROVENANCE.md) for the scope and limits of each adaptation.
 
+### Contributions since R1.25
+
+- [MandyFR and contributors](https://github.com/MandyFR/mandy/commit/4ce372829aa0c30bbee93fba983f797cb9696f5e) and [EngineHook](https://git.gtahub.st/system/EngineHook-archive) for script repairs and frame timing. Mandy also contributed the GPU resource descriptor and copy fence corrections.
+- [Sinkleberg and Vodka-Continued contributors](https://git.gtahub.st/ClemEsBot1/vodka-continued/commit/c978c8851fe659db5a63454476f54d959ac47920) for deferred pipeline preparation.
+- [VODKA Continued 1.1.6 beta 1](https://git.gtahub.st/ClemEsBot1/vodka-continued/commit/6b3bc01a1df8499f81d22b33fbb3b3b10b7bb34c) informed the R1.48 work on recording queues and submission overhead (lixonik) and earlier retirement of ray-tracing resources (Ibn_razzi). Vice Meridian implements these ideas in its classic renderer. Upload buffer ownership follows LarpCity #5399.
+
 ### Renderer scope
 
-R1.25 uses the classic D3D12 renderer. Native bindless rendering, a replacement asynchronous compute path and path tracing are outside this release.
+R1.48 uses the classic D3D12 renderer. Native bindless rendering, a replacement asynchronous compute path and path tracing are outside this release.
 
-## R1.25 settings
+## R1.48 settings
 
 The [launcher defaults](ViceMeridian/launcher/src-tauri/src/process/environment.rs) apply to child processes on Windows. Launching the core directly bypasses them. Nonempty inherited overrides take priority over defaults. Explicit profile settings can also affect the final command.
 

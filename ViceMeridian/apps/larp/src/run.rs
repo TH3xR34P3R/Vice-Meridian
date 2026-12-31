@@ -10,6 +10,7 @@ use crate::{Console, Unimplemented};
 #[path = "gi_ultra.rs"]
 mod gi_ultra;
 mod legacy;
+pub(crate) mod video_timing;
 
 fn preserve_zero_title_data(data_root: &Path, title_id: u32) {
     if let Err(error) = legacy::preserve(data_root, title_id) {
@@ -194,6 +195,9 @@ pub fn run(
     for (name, dll) in &dlls {
         println!("title dll      {name} at {:#x}", dll.base());
         larp_hle::runtime::set_image_path(dll.base(), &title_dir.join(name));
+        if name.eq_ignore_ascii_case("bink2scarlett.dll") {
+            larp_hle::modules::placement::register_video_image(dll.base(), dll.info().size_of_image as usize);
+        }
     }
 
     let policy = match unimplemented {
@@ -220,7 +224,8 @@ pub fn run(
         show(name, dll.bind_imports(&with_dlls, policy)?);
     }
     let exe_name = exe.file_name().unwrap_or_default().to_string_lossy();
-    show(&exe_name, image.bind_imports(&with_dlls, policy)?);
+    let playback = video_timing::Playback(&with_dlls);
+    show(&exe_name, image.bind_imports(&playback, policy)?);
     if !execute {
         println!("not executing (pass --execute to start the title)");
         return Ok(());
@@ -433,6 +438,7 @@ pub fn run(
     crate::hooks::mip_counts(&hash, image.base());
     #[cfg(feature = "diagnostics")]
     crate::hooks::speech(&hash, image.base());
+    crate::script_repairs::install(&hash, image.base());
     crate::hooks::video_planes(&hash, image.base());
     crate::heap_events::heap_events(&hash, image.base());
     let late = LateDlls {
@@ -448,8 +454,10 @@ pub fn run(
     }));
     // SAFETY: imports are bound; from here on we run title code.
     let main = unsafe { Arc::new(image).spawn_main(dlls, larp_hle::modules::placement::title_main_thread)? };
-    let code = main
-        .join()
+    let joined = main.join();
+    video_timing::shutdown();
+    crate::script_repairs::say();
+    let code = joined
         .map_err(|_| anyhow::anyhow!("title main thread panicked"))??;
     // A direct entry-point return bypasses the CRT exit hook. Drain before
     // the loader's atexit handler ends the other threads.

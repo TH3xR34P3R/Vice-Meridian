@@ -9,6 +9,7 @@ mod diagnostics;
 mod displays;
 mod first_run;
 mod hardware;
+mod system_facts;
 mod instance;
 mod memory;
 mod mods;
@@ -164,10 +165,13 @@ fn load_when_available(state: &Launcher, waiting: impl FnOnce()) -> Reply<Bootst
     };
     let config_path = state.base.join("launcher-config.json");
     let first_run = first_run::no_config(&config_path);
-    let (config, notice) = match Config::load(&state.base) {
+    let (mut config, notice) = match Config::load(&state.base) {
         Ok(config) => (config, None),
         Err(error) => (Config::initial(&state.base), Some(format!("{error:#}"))),
     };
+    if notice.is_none() {
+        reply(profiles::offer_meridian(&mut config))?;
+    }
     Ok(Bootstrap {
         platform: platform::capabilities(&state.base, &config),
         first_run: first_run && notice.is_none(),
@@ -184,8 +188,8 @@ fn load_when_available(state: &Launcher, waiting: impl FnOnce()) -> Reply<Bootst
 }
 
 #[tauri::command]
-async fn hardware_info() -> Reply<hardware::Hardware> {
-    async_runtime::spawn_blocking(hardware::detect).await.map_err(|e|e.to_string())
+async fn hardware_info(larp_exe: Option<String>, game_dir: Option<String>) -> Reply<system_facts::Details> {
+    async_runtime::spawn_blocking(move || system_facts::details(larp_exe.unwrap_or_default().as_ref(), game_dir.unwrap_or_default().as_ref())).await.map_err(|e|e.to_string())
 }
 
 #[tauri::command]
@@ -481,6 +485,7 @@ fn reset_bindings(
 
 #[tauri::command]
 async fn start_process(
+    clean: Option<bool>,
     app: AppHandle,
     state: State<'_, Launcher>,
     config: Config,
@@ -488,7 +493,7 @@ async fn start_process(
     changes: Values,
 ) -> Reply<()> {
     let state = state.inner().clone();
-    async_runtime::spawn_blocking(move || launch_process(app, &state, Some(config), kind, changes))
+    async_runtime::spawn_blocking(move || launch_process(app, &state, Some(config), kind, changes, clean.unwrap_or(false)))
         .await.map_err(|e| e.to_string())?
 }
 
@@ -498,10 +503,11 @@ fn launch_process(
     config: Option<Config>,
     kind: process::Kind,
     changes: Values,
+    clean: bool,
 ) -> Reply<()> {
     let quick_play = config.is_none();
     guarded_start(state, config, |config| {
-        reply(state.runner.start(app, &state.base, config, kind, changes, quick_play))
+        reply(state.runner.start(app, &state.base, config, kind, changes, quick_play, clean))
     })
 }
 

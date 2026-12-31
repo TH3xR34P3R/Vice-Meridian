@@ -578,7 +578,7 @@ function renderPane(): void {
   updateChrome()
 }
 
-async function launchProcess(kind: ProcessKind, playAfter = false): Promise<void> {
+async function launchProcess(kind: ProcessKind, playAfter = false, clean = false): Promise<void> {
   const installing = kind === 'play' ? state.runtimeAuto?.active : undefined
   if (state.starting && installing) {
     const stopped = state.runtimeAuto!.stop(true)
@@ -622,7 +622,7 @@ async function launchProcess(kind: ProcessKind, playAfter = false): Promise<void
           edit !== state.cacheEdit || revision !== state.updateRevision || !pathsReady(kind, state.pathStates)) return
     }
     if (kind === 'shaders') setPlayWhenDone(playAfter)
-    await invoke<void>('start_process', { config: state.config, kind, changes: {} })
+    await invoke<void>('start_process', { config: state.config, kind, changes: {}, clean })
   } catch (error) {
     if (kind === 'shaders') setPlayWhenDone(false)
     state.telemetry.startedAt = null

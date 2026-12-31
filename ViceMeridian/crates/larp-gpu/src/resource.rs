@@ -3218,8 +3218,8 @@ pub(crate) extern "system" fn create_at_address(
     // resource's chunk, where a loaded texture's object is at its handle,
     // it is counted (`crate::mips::arena_texture`).
     if !this.is_null() && desc.dimension != BUFFER && crate::pager::in_arena(address as usize, 1) {
-        // SAFETY: 56 bytes in the description's layout.
-        let words = unsafe { std::ptr::from_ref(&desc).cast::<[u32; 14]>().read_unaligned() };
+        // Canonicalize both padding words for repeatable resource keys.
+        let words = placed_words(desc);
         crate::mips::arena_texture(address, false, &words);
     }
     let made = register_resource(new_address_resource(address, desc, layout, clear), iid, out);
@@ -3300,8 +3300,8 @@ fn new_address_resource(address: u64, desc: ResourceDesc, layout: u32, clear: *c
 /// it runs (its upload's drain goes ahead of every list of the submission
 /// that first could; `crate::mips` counts a layout that writes).
 fn at_handle(handle: u64, desc: ResourceDesc, layout: u32, clear: *const c_void, iid: *const Iid, out: *mut This) -> HRESULT {
-    // SAFETY: 56 bytes in the description's layout.
-    let words = unsafe { std::ptr::from_ref(&desc).cast::<[u32; 14]>().read_unaligned() };
+    // Canonicalize both padding words for repeatable resource keys.
+    let words = placed_words(desc);
     let (texture, rest) = match crate::mips::object_asked(handle, &words, layout) {
         crate::mips::AtHandle::Mip => {
             if !out.is_null() {
@@ -3483,9 +3483,10 @@ pub(crate) enum ObjectAt {
 /// with its levels from `first` on as the whole texture. Each spatial
 /// extent halves down to 1. Array layers (including cube faces) stay fixed.
 pub(crate) fn placed_desc_from(desc: &[u32; 14], first: u32, mips: u32) -> [u32; 14] {
-    // Keep the other words intact, including ResourceDesc's padding. Word 7
-    // packs DepthOrArraySize below MipLevels.
+    // Preserve the fields, normalizing padding even for title-supplied descriptors.
     let mut out = *desc;
+    out[1] = 0;
+    out[13] = 0;
     let width = u64::from(desc[4]) | (u64::from(desc[5]) << 32);
     let width = (width >> first.min(63)).max(1);
     out[4] = width as u32;
@@ -4777,4 +4778,47 @@ mod placed_mip_tests {
             );
         }
     }
+}
+
+// Adapted from MandyFR/mandy 4ce37282, GPL-3.0-or-later.
+const fn placed_words(d: ResourceDesc) -> [u32; 14] {
+    [
+        d.dimension,
+        0,
+        d.alignment as u32,
+        (d.alignment >> 32) as u32,
+        d.width as u32,
+        (d.width >> 32) as u32,
+        d.height,
+        d.depth_or_array_size as u32 | (d.mip_levels as u32) << 16,
+        d.format,
+        d.sample_count,
+        d.sample_quality,
+        d.layout,
+        d.flags,
+        0,
+    ]
+}
+
+#[cfg(test)]
+#[test]
+fn a_descriptions_padding_is_nought_and_its_fields_keep_their_words() {
+    // (Made by the compiler, which takes no undefined word.)
+    const WORDS: [u32; 14] = placed_words(ResourceDesc {
+        dimension: 4,
+        alignment: 0x2_0000_0001,
+        width: 0x4_0000_0003,
+        height: 5,
+        depth_or_array_size: 6,
+        mip_levels: 7,
+        format: 8,
+        sample_count: 9,
+        sample_quality: 10,
+        layout: 11,
+        flags: 12,
+    });
+    assert_eq!(WORDS, [4, 0, 1, 2, 3, 4, 5, 0x0007_0006, 8, 9, 10, 11, 12, 0]);
+    let mut title = WORDS;
+    (title[1], title[13]) = (u32::MAX, u32::MAX);
+    assert_eq!(placed_desc_from(&title, 0, 7), WORDS);
 }

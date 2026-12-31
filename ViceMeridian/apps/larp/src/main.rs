@@ -11,6 +11,8 @@ mod evidence;
 mod first_person_fov;
 mod heap_events;
 mod hooks;
+mod script_repairs;
+mod title_code;
 mod inspect;
 mod mips;
 mod mods;

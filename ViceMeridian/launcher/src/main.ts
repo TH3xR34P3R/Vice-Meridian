@@ -1,3 +1,4 @@
+import { confirmAction } from './confirm'
 import { editRunner, resolvePendingImport, runRunnerAction } from './runner-actions'
 import type { DiagnosticLogLine, DiagnosticStatus } from './api/diagnostics'
 import { listenForProcessStatus } from './api/launcherShell'
@@ -186,7 +187,10 @@ function wireEvents(): void {
       } else if (button.dataset.clearPath) {
         await changePath(button.dataset.clearPath as keyof Paths | 'mfgUnlocker', '')
       } else if (button.dataset.process) {
-        await launchProcess(button.dataset.process as ProcessKind)
+        const clean = button.dataset.clean === 'true'
+        if (clean && !await confirmAction('Clean & Rebuild Shaders',
+          '<p>Remove generated shaders and pipeline blobs, then rebuild using your selected shader preparation mode. Your settings and pipeline history will be kept.</p><p>Keep the game closed until preparation finishes.</p>', 'Clean & Rebuild')) return
+        await launchProcess(button.dataset.process as ProcessKind, false, clean)
       } else if (button.dataset.runtime) {
         await runRuntimeAction(button.dataset.runtime, button.dataset.package)
       } else if (button.dataset.openRuntimeFolder !== undefined) {
@@ -649,7 +653,7 @@ async function main(): Promise<void> {
 
 async function detectHardware(): Promise<void> {
   try {
-    state.hardware = await invoke<Hardware>('hardware_info')
+    state.hardware = await invoke<Hardware>('hardware_info', { larpExe: state.config.paths.larpExe, gameDir: state.config.paths.gameDir })
     await refreshDisplays()
   } finally {
     state.hardwarePending = false

@@ -10,6 +10,26 @@ use std::sync::OnceLock;
 
 static PACED: OnceLock<bool> = OnceLock::new();
 
+// A single deferred frame can be visible for a long time in a dense scene.
+// Use hysteresis so one good frame does not immediately restart deferral.
+static SLOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn slow_after(previous: bool, us: u32) -> bool {
+    us >= 50_000 || (previous && us > 33_334)
+}
+
+pub(crate) fn presented(us: u32) {
+    SLOW.store(slow_after(SLOW.load(Relaxed), us), Relaxed);
+}
+
+#[test]
+fn slow_frames_flush_upgrades_until_cadence_recovers() {
+    assert!(!slow_after(false, 49_999));
+    assert!(slow_after(false, 50_000));
+    assert!(slow_after(true, 40_000));
+    assert!(!slow_after(true, 33_334));
+}
+
 /// A frame's share of upload bytes. (The title counts textures: 20 of 16 MB leave over seven frames.)
 const BYTES: u64 = 48 << 20;
 /// The frames an op waits before its group may go past the share, one such group a frame.
@@ -65,7 +85,7 @@ impl Waiting {
         if !ever() {
             return std::mem::take(&mut self.ops);
         }
-        self.take_at(crate::cardmem::pressure_level() == 0, crate::frame::current(), Instant::now())
+        self.take_at(!SLOW.load(Relaxed) && crate::cardmem::pressure_level() == 0, crate::frame::current(), Instant::now())
     }
 
     fn take_at(&mut self, paced: bool, frame: u64, at: Instant) -> Vec<Op> {
@@ -73,6 +93,9 @@ impl Waiting {
         let fresh = std::mem::take(&mut self.ops);
         let now = std::mem::take(&mut self.now);
         if fresh.is_empty() && self.left.is_empty() {
+            return fresh;
+        }
+        if !paced && self.left.is_empty() {
             return fresh;
         }
         // Skip grouping and allocation on ordinary under-budget submissions.

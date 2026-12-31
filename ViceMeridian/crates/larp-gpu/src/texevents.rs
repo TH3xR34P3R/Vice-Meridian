@@ -2199,6 +2199,31 @@ impl Queue {
 
 static QUEUE: Mutex<Option<Queue>> = Mutex::new(None);
 
+// Separate video staging from texture streaming, as in LarpMoreBetter,
+// Suspect and Larp-Brutal. Keep Meridian's monotonic cuts and retirement:
+// no mapped range is reused while a submitted copy may still reference it.
+fn video_cut(len: u64) -> Option<Cut> {
+    static VIDEO: Mutex<Option<Queue>> = Mutex::new(None);
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if len == 0 || len > OWN_UPLOAD || !*ENABLED.get_or_init(||
+        std::env::var("MERIDIAN_VIDEO_ARENA").as_deref() != Ok("0")) {
+        return None;
+    }
+    let take = |made| {
+        let mut slot = VIDEO.lock().unwrap_or_else(|e| e.into_inner());
+        slot.get_or_insert_with(Queue::default).cut(len, made)
+    };
+    match take(None) {
+        Ok((cut, _)) => Some(cut),
+        Err(want) => {
+            // Allocate without the lock. A concurrent allocation can win,
+            // in which case cut returns the spare for release after unlock.
+            let made = make_upload(want)?;
+            take(Some(made)).ok().map(|(cut, _)| cut)
+        }
+    }
+}
+
 /// Spare arenas kept at most ([`Queue::spares`]): each holds 32 MiB of a
 /// heap of upload memory.
 const SPARES: usize = 2;
@@ -4423,6 +4448,7 @@ pub enum VideoSkip {
 
 /// The write-back did nothing, and why (counted).
 pub fn video_skipped(why: VideoSkip) {
+    VIDEO_SAMPLE[7].fetch_add(1, Relaxed);
     add(
         match why {
             VideoSkip::NoTextures => VIDEO_SKIP_NO_TEXTURES,
@@ -4436,6 +4462,7 @@ pub fn video_skipped(why: VideoSkip) {
 /// An upload into a title texture object's host copy, which the lists'
 /// state tracking moves ([`take_objects`]).
 pub(crate) struct ObjectUpload {
+    video_at: Option<std::time::Instant>,
     pub(crate) host: Arc<crate::resource::HostTexture>,
     /// The upload memory, and per subresource the footprint of its bytes
     /// in it.
@@ -4526,7 +4553,7 @@ struct Objects {
     /// By resource: Maps not yet closed by an Unmap.
     open: std::collections::HashMap<usize, Open>,
     /// Each video player's set at its last write-back.
-    last_set: std::collections::HashMap<usize, u32>,
+    last_set: std::collections::HashMap<usize, (u32, std::time::Instant)>,
     /// With diagnostics: what is known of each title texture, by resource.
     #[cfg(feature = "diagnostics")]
     seen: std::collections::HashMap<usize, Seen>,
@@ -4927,8 +4954,36 @@ fn feed(
     counts: &Counts,
     from: u32,
 ) -> usize {
+    feed_batch(address, found, fill, counts, from, None)
+}
+
+// Direct transfer is safe only for a whole linear plane with the same
+// row layout. Leave padding after the last visible row untouched.
+fn video_span(width_bytes: usize, height: usize, pitch: usize, target_pitch: usize, available: usize) -> Option<usize> {
+    if width_bytes == 0 || pitch < width_bytes || pitch != target_pitch { return None; }
+    let bytes = height.checked_sub(1)?.checked_mul(pitch)?.checked_add(width_bytes)?;
+    (bytes <= available).then_some(bytes)
+}
+
+#[test]
+fn video_span_checks_pitch_padding_and_bounds() {
+    assert_eq!(video_span(1920, 2, 2048, 2048, 4096), Some(3968));
+    assert_eq!(video_span(1920, 2, 1920, 2048, 4096), None);
+    assert_eq!(video_span(1920, 2, 2048, 2048, 3967), None);
+    assert_eq!(video_span(1, 0, 1, 1, 1), None);
+    assert_eq!(video_span(1, usize::MAX, 2, 2, usize::MAX), None);
+}
+
+fn feed_batch(
+    address: u64,
+    found: impl IntoIterator<Item = crate::resource::AtAddress>,
+    fill: Fill,
+    counts: &Counts,
+    from: u32,
+    video: Option<&mut VideoBatch<ObjectUpload>>,
+) -> usize {
     let mut unmade = Vec::new();
-    let uploaded = feed_made(address, found, fill, counts, from, &mut unmade);
+    let uploaded = feed_made(address, found, fill, counts, from, &mut unmade, video);
     for resource in unmade {
         if crate::resource::host_copy_stated(resource) {
             #[cfg(feature = "diagnostics")]
@@ -4947,6 +5002,7 @@ fn feed_made(
     counts: &Counts,
     from: u32,
     unmade: &mut Vec<crate::object::This>,
+    mut video: Option<&mut VideoBatch<ObjectUpload>>,
 ) -> usize {
     let mut jobs = smallvec::SmallVec::<[_; 1]>::new();
     let mut all_runs = Vec::new();
@@ -4957,7 +5013,13 @@ fn feed_made(
             unmade.push(t.resource);
             continue;
         };
-        if !counts.host_wrote && crate::texture::host_wrote(t.resource as usize)
+        // A copy/resolve mark lasts for the lifetime of a host. A later explicit
+        // video write supersedes it only for a previously fed, matching plane.
+        let refresh = video.is_some() && host.fed() && with_objects(|o| {
+            o.fed.get(&(t.resource as usize)).is_some_and(|f| std::ptr::eq(f.host.as_ptr(), Arc::as_ptr(&host)))
+                && o.filled.get(&address).is_some_and(|v| matches!(v.fill, Fill::Video { .. }))
+        });
+        if !refresh && !counts.host_wrote && crate::texture::host_wrote(t.resource as usize)
             || t.placed && !crate::resource::evented(t.resource)
         {
             add(counts.left + kind, 1);
@@ -5038,18 +5100,44 @@ fn feed_made(
     let runs = union(all_runs);
     let mut hash = None;
     let mut fed = smallvec::SmallVec::<[_; 1]>::with_capacity(jobs.len());
-    let ((), _missing) = with_runs(address, size, &runs, Reader::Object, |tiled| {
+    let direct = if video.is_some() && jobs.len() == 1 && !check_on() {
+        let (_, _, _, layout, f) = &jobs[0];
+        match (layout.mips.as_slice(), f.parts.as_slice()) {
+            ([m], [p]) if layout.desc.swizzle == larp_formats::texture::Swizzle::LINEAR
+                && layout.addressable() && layout.slices == 1 && m.depth == 1 && m.offset == 0
+                && p.mip == 0 && p.slice == 0 && p.footprint.Offset == 0
+                && p.rows == m.height && p.footprint.Footprint.Depth == 1 => {
+                let n = layout.desc.element_bytes as usize;
+                video_span(m.width as usize * n, m.height as usize, m.pitch as usize * n,
+                    p.footprint.Footprint.RowPitch as usize, size.min(f.total as usize))
+            }
+            _ => None,
+        }
+    } else { None };
+    let transfer = |tiled: &[u8]| {
         if check_on() {
             hash = Some(hash_runs(tiled, &runs));
         }
         for (resource, kind, host, layout, f) in jobs {
             // A host copy fed already that misses an event keeps the last
             // one's contents: counted apart.
-            let Some((buffer, offset, data)) = upload_then(f.total, |_| true, |_, cut| cut) else {
+            let isolated = if video.is_some() { video_cut(f.total) } else { None };
+            let Some((buffer, offset, data)) = isolated.or_else(|| upload_then(f.total, |_| true, |_, cut| cut)) else {
+                if let Some(batch) = video.as_deref_mut() { batch.failed = true; }
                 add(if host.fed() { EVENT_LOST } else { counts.left + kind }, 1);
                 continue;
             };
-            if !crate::texture::detile_into(&layout, &tiled[..layout.size as usize], data, &f.parts) {
+            let copied = if let Some(bytes) = direct {
+                // SAFETY: the upload cut owns f.total writable bytes, bounded above.
+                let target = unsafe { std::slice::from_raw_parts_mut(data, bytes) };
+                let ok = crate::host::read_title(address as *const u8, target);
+                if ok { VIDEO_SAMPLE[8].fetch_add(1, Relaxed); }
+                ok
+            } else {
+                crate::texture::detile_into(&layout, &tiled[..layout.size as usize], data, &f.parts)
+            };
+            if !copied {
+                if let Some(batch) = video.as_deref_mut() { batch.failed = true; }
                 add(NOT_DETILED, 1);
                 if host.fed() {
                     add(EVENT_LOST, 1);
@@ -5070,10 +5158,29 @@ fn feed_made(
             add(counts.bytes + kind, f.total);
             // Queued before the host copy is said fed: a list that finds it
             // fed is submitted after this upload's drain.
-            lock(&OBJECT_UPLOADS).push(ObjectUpload { host: host.clone(), buffer, copies });
+            let mut upload = ObjectUpload { host: host.clone(), buffer, copies, video_at: None };
+            // A first fill must be queued before host.feed(). Recurring video
+            // planes already have a valid previous frame while we stage the set.
+            if let Some(batch) = video.as_deref_mut() {
+                batch.uploads += 1;
+                if host.fed() {
+                    batch.pending.push(upload);
+                } else {
+                    let mut queue = lock(&OBJECT_UPLOADS);
+                    upload.video_at = Some(std::time::Instant::now());
+                    queue.push(upload);
+                }
+            } else {
+                lock(&OBJECT_UPLOADS).push(upload);
+            }
             fed.push((resource, host));
         }
-    });
+    };
+    let ((), _missing) = if direct.is_some() {
+        (transfer(&[]), 0)
+    } else {
+        with_runs(address, size, &runs, Reader::Object, transfer)
+    };
     let uploaded = fed.len();
     if uploaded == 0 {
         stated(address, fill, from);
@@ -5145,6 +5252,65 @@ fn stated(address: u64, fill: Fill, from: u32) {
     });
 }
 
+// A submission can drain between decoder callbacks but cannot split the
+// recurring planes of one write-back. Never hold the queue while detiling.
+struct VideoBatch<T> {
+    pending: smallvec::SmallVec<[T; 4]>,
+    uploads: u64,
+    failed: bool,
+}
+
+impl<T> VideoBatch<T> {
+    fn new() -> Self {
+        Self { pending: smallvec::SmallVec::new(), uploads: 0, failed: false }
+    }
+
+    fn publish(mut self, queue: &Mutex<Vec<T>>, stamp: impl FnOnce(&mut [T])) -> u64 {
+        if self.failed {
+            return self.uploads.saturating_sub(self.pending.len() as u64);
+        }
+        if !self.pending.is_empty() {
+            let mut queued = lock(queue);
+            stamp(&mut self.pending);
+            queued.extend(self.pending);
+        }
+        self.uploads
+    }
+}
+
+static VIDEO_SAMPLE: [AtomicU64; 13] = [const { AtomicU64::new(0) }; 13];
+
+/// Aggregate only. Never expose player identity or content in the trace.
+pub fn video_decode_wait(us: u64, ready: bool) {
+    VIDEO_SAMPLE[9].fetch_add(1, Relaxed);
+    VIDEO_SAMPLE[10].fetch_max(us, Relaxed);
+    if !ready { VIDEO_SAMPLE[11].fetch_add(1, Relaxed); }
+}
+
+pub fn video_skip_requested() {
+    VIDEO_SAMPLE[12].fetch_add(1, Relaxed);
+}
+
+pub(crate) fn video_sample() -> [u64; 13] {
+    VIDEO_SAMPLE.each_ref().map(|v| v.swap(0, Relaxed))
+}
+
+#[test]
+fn video_sets_publish_in_order_or_retain_previous_frame() {
+    let queue = Mutex::new(vec![9]);
+    for failed in [true, false] {
+        let mut batch = VideoBatch::new();
+        for plane in 0..6 {
+            batch.pending.push(plane);
+            batch.uploads += 1;
+            assert_eq!(*lock(&queue), [9]);
+        }
+        batch.failed = failed;
+        assert_eq!(batch.publish(&queue, |items| { assert!(!failed); assert_eq!(items.len(), 6); }), if failed { 0 } else { 6 });
+    }
+    assert_eq!(*lock(&queue), [9,0,1,2,3,4,5]);
+}
+
 /// The video player wrote back the set `set` of `player`
 /// (`tex_bink_writeback_frame_planes` 0x14532F140, at the end of
 /// `tex_bink_decode_frame` after the decode was waited for): `planes` are
@@ -5156,24 +5322,49 @@ fn stated(address: u64, fill: Fill, from: u32) {
 /// lists ([`take_objects`]). No event is skipped as a repeat.
 pub fn video_written(windows: crate::streamed::Windows, player: usize, set: u32, planes: &[(u32, usize)]) {
     let _zone = larp_tracy::zone!("texture events: video planes written back");
-    #[cfg(feature = "diagnostics")]
     let began = std::time::Instant::now();
+    let mut batch = VideoBatch::new();
     add(VIDEO_WRITEBACKS, 1);
-    if with_objects(|o| o.last_set.insert(player, set)) == Some(set) {
-        add(VIDEO_SAME_SET, 1);
+    // Limit history across long sessions with many short-lived billboards.
+    let prior = with_objects(|o| {
+        if o.last_set.len() >= 64 && !o.last_set.contains_key(&player) {
+            o.last_set.retain(|_, (_, t)| began.saturating_duration_since(*t).as_secs() < 5);
+            if o.last_set.len() >= 64 {
+                if let Some(key) = o.last_set.iter().min_by_key(|(_, (_, t))| *t).map(|(&k, _)| k) {
+                    o.last_set.remove(&key);
+                }
+            }
+        }
+        o.last_set.insert(player, (set, began))
+    });
+    if let Some((previous, last)) = prior {
+        VIDEO_SAMPLE[4].fetch_max(began.saturating_duration_since(last).as_micros() as u64, Relaxed);
+        if previous == set { add(VIDEO_SAME_SET, 1); }
     }
     for &(plane, at) in planes {
         let address = windows.bound(at) as u64;
-        video_plane(address, at, plane, set);
+        video_plane(address, at, plane, set, &mut batch);
     }
+    let failed = batch.failed || planes.is_empty();
+    let count = batch.publish(&OBJECT_UPLOADS, |uploads| {
+        // Exclude preparing the other planes and waiting for the queue lock.
+        let at = std::time::Instant::now();
+        for upload in uploads { upload.video_at = Some(at); }
+    });
+    let elapsed = began.elapsed().as_micros() as u64;
+    VIDEO_SAMPLE[0].fetch_add(1, Relaxed);
+    VIDEO_SAMPLE[1].fetch_add(count, Relaxed);
+    VIDEO_SAMPLE[2].fetch_max(elapsed, Relaxed);
+    if failed { VIDEO_SAMPLE[3].fetch_add(1, Relaxed); }
     #[cfg(feature = "diagnostics")]
-    add(VIDEO_US, began.elapsed().as_micros() as u64);
+    add(VIDEO_US, elapsed);
 }
 
 /// One plane of [`video_written`], at window-B `address` (window-A `at`).
-fn video_plane(address: u64, at: usize, plane: u32, set: u32) {
+fn video_plane(address: u64, at: usize, plane: u32, set: u32, batch: &mut VideoBatch<ObjectUpload>) {
     crate::resource::with_textures_at(address, |found| {
         if found.is_empty() {
+            batch.failed = true;
             add(VIDEO_NO_TEXTURE, 1);
             static SAID: AtomicU64 = AtomicU64::new(0);
             if SAID.fetch_add(1, Relaxed) < 16 {
@@ -5188,8 +5379,10 @@ fn video_plane(address: u64, at: usize, plane: u32, set: u32) {
             }
             return;
         }
-        if feed(address, found, Fill::Video { plane, set }, &VIDEO_COUNTS, 0) > 0 {
+        if feed_batch(address, found, Fill::Video { plane, set }, &VIDEO_COUNTS, 0, Some(batch)) > 0 {
             add(VIDEO_PLANES, 1);
+        } else {
+            batch.failed = true;
         }
     });
 }
@@ -5303,6 +5496,28 @@ fn fed_check(resource: crate::object::This) {
 
 // Object events already own their staged bytes. Their publication and
 // drain do not need the registry upload queue or its arena lock.
+// Walk backwards within consecutive video uploads. An ordinary write or
+// complex copy ends the run. No draw can observe an intermediate copy in
+// one object_send list. Preserve order and never merge across submissions.
+fn newest_video<T, K: Eq>(uploads: &mut Vec<T>, key: impl Fn(&T) -> Option<K>) {
+    let mut seen = smallvec::SmallVec::<[K; 8]>::new();
+    uploads.reverse();
+    uploads.retain(|u| {
+        let Some(k) = key(u) else { seen.clear(); return true };
+        if seen.contains(&k) { return false; }
+        seen.push(k);
+        true
+    });
+    uploads.reverse();
+}
+
+#[test]
+fn video_queue_preserves_boundaries_and_order() {
+    let mut v = vec![(1,0), (2,0), (1,1), (1,0), (0,0), (1,0), (1,0)];
+    newest_video(&mut v, |&k| (k.0 != 0).then_some(k));
+    assert_eq!(v, [(2,0), (1,1), (1,0), (0,0), (1,0)]);
+}
+
 static OBJECT_UPLOADS: Mutex<Vec<ObjectUpload>> = Mutex::new(Vec::new());
 
 /// The uploads into title texture objects' host copies that wait (`Host::
@@ -5310,7 +5525,22 @@ static OBJECT_UPLOADS: Mutex<Vec<ObjectUpload>> = Mutex::new(Vec::new());
 /// texture from the layouts the lists submitted so far left it in and
 /// back).
 pub(crate) fn take_objects() -> Vec<ObjectUpload> {
-    std::mem::take(&mut *lock(&OBJECT_UPLOADS))
+    let mut uploads = std::mem::take(&mut *lock(&OBJECT_UPLOADS));
+    if uploads.iter().any(|u| u.video_at.is_some()) {
+        let now = std::time::Instant::now();
+        let before = uploads.len();
+        newest_video(&mut uploads, |u| {
+            let at = u.video_at?;
+            VIDEO_SAMPLE[5].fetch_max(now.saturating_duration_since(at).as_micros() as u64, Relaxed);
+            // Only full, single-subresource fills of the same live host can supersede one another.
+            match u.copies.as_slice() {
+                [(sub, _)] => Some((Arc::as_ptr(&u.host), *sub)),
+                _ => None,
+            }
+        });
+        VIDEO_SAMPLE[6].fetch_add((before - uploads.len()) as u64, Relaxed);
+    }
+    uploads
 }
 
 /// An upload a drain records.

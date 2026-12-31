@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { outputSize } from '../src/controls.ts'
 import { LAUNCHER_LANGUAGES, setLanguage } from '../src/i18n.ts'
@@ -7,6 +8,10 @@ import { statements } from './launcher-source.mjs'
 
 registerHooks({
   resolve(specifier, context, next) {
+    if (specifier.endsWith('.in?raw')) {
+      const raw = readFileSync(new URL(specifier,context.parentURL),'utf8')
+      return { url: 'data:text/javascript,' + encodeURIComponent('export default '+JSON.stringify(raw)), shortCircuit:true }
+    }
     if (specifier.endsWith('.css')) return { url: 'data:text/javascript,', shortCircuit: true }
     return next(/^\.(?!.*\.(ts|js|json)$)/.test(specifier) ? specifier + '.ts' : specifier, context)
   },

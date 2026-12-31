@@ -1,6 +1,6 @@
 # Snapshot provenance
 
-The base is VODKA 0.9.2 with local Vice Meridian changes through R1.25. Upstream authors retain their credits. The snapshot commit records the export only.
+The base is VODKA 0.9.2 with local Vice Meridian changes through R1.48. Upstream authors retain their credits. The snapshot commit records the export only.
 
 The R1.17 engineering notes identify Mandy revision 9315f579 as the reference for the memory policy and ray reconstruction work. Vice Meridian retains the classic renderer. The [Mandy notice at 9315f579](https://github.com/MandyFR/mandy/blob/9315f5793fa1cd5321381f8a4b71ca47beb09cf3/native/NOTICE.md) credits VODKA Continued revision `5f4b424` following Bionov’s larp-more-better work for the reflection infinity handling. It also credits Yotikz for memory accounting and Tequila for copy policy work in the reference renderer.
 
@@ -61,3 +61,11 @@ The test preset enables buffer_ahead=1. Setting it to 0 before launching provide
 - MandyFR/mandy 24960c01 informed two opt-in trials. Keep both disabled pending matching hardware reports. On AMD only, amd_lamp_fix=1 skips the vehicle lens alpha prepass for shader 3f1c61d954b46f31. On Intel only, intel_compiler_limit=1 caps automatic compiler concurrency at two below 1 GiB of dedicated memory, otherwise three through 16 GiB of system RAM, four through 24 GiB and six above. Explicit worker counts take precedence.
 
 For issue comparisons, record the build, adapter, driver, symptom and whether changing only the matching switch resolves it. Restart the launcher and game between trials. Restore the switch to zero after testing. Keep identifying paths and raw logs private.
+
+## R1.26–R1.48
+
+- [MandyFR and contributors](https://github.com/MandyFR/mandy/commit/4ce372829aa0c30bbee93fba983f797cb9696f5e) and [EngineHook](https://git.gtahub.st/system/EngineHook-archive) for script repairs and frame timing. Mandy also contributed the GPU resource descriptor and copy fence corrections.
+- [Sinkleberg and Vodka-Continued contributors](https://git.gtahub.st/ClemEsBot1/vodka-continued/commit/c978c8851fe659db5a63454476f54d959ac47920) for deferred pipeline preparation.
+- [VODKA Continued 1.1.6 beta 1](https://git.gtahub.st/ClemEsBot1/vodka-continued/commit/6b3bc01a1df8499f81d22b33fbb3b3b10b7bb34c) informed the R1.48 work on recording queues and submission overhead (lixonik) and earlier retirement of ray-tracing resources (Ibn_razzi). Vice Meridian implements these ideas in its classic renderer. Upload buffer ownership follows LarpCity #5399.
+
+The movie timing changes use the installed runtime. No movie, game installation, user profile export, save or recorded session is included. The bundled graphics preset uses the display default.

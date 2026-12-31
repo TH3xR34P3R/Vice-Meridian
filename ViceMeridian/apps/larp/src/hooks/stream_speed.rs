@@ -42,7 +42,7 @@ impl Rule {
             return wanted;
         }
         if matches!(self, Self::Soft | Self::Adaptive) && pressure == 0 && age_us <= 25_000 {
-            return wanted.min(if large { 3 } else { 2 });
+            return wanted.min(if large { 3 } else { 2 }).max(current);
         }
         let title = if !large { 0 } else if side { 1 } else { wanted.min(2) };
         // A transient backlog can postpone an upgrade, but must not undo
@@ -169,6 +169,24 @@ mod tests {
         assert_eq!(Rule::Title.limit(3, 2, false, false, 0, 0), 0);
         #[cfg(feature = "diagnostics")]
         assert_eq!(Rule::Force.limit(3, 2, true, true, 0, 0), 1);
+    }
+
+    #[test]
+    fn rising_requests_never_discard_an_existing_band() {
+        for rule in [Rule::Adaptive, Rule::Soft] {
+            for current in 0..8 {
+                for wanted in current + 1..=8 {
+                    for age in [0, 12_500, 12_501, 25_000, 25_001] {
+                        for (large, side) in [(false, false), (true, false), (true, true)] {
+                            for pressure in [0, 1] {
+                                let next = rule.limit(wanted, current, large, side, pressure, age);
+                                assert!((current..=wanted).contains(&next));
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]

@@ -1,4 +1,4 @@
-param([string]$Tag = "R1.25", [switch]$TestBuild)
+param([string]$Tag = "R1.48", [switch]$TestBuild)
 $ErrorActionPreference="Stop"
 $null=& "$PSScriptRoot/Set-MeridianVersion.ps1" -Tag $Tag -Check
 $archive=Join-Path $PSScriptRoot 'ViceMeridian\launcher\src-tauri\src\virage-v0.7.3-win-x64.zip'

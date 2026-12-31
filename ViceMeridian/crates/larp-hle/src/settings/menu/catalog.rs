@@ -96,6 +96,9 @@ const PLAYSTATION: &[Group] = &[
 /// connected still shows.
 pub(super) fn usable(key: &str) -> bool {
     match key {
+        // Meridian exposes neural rendering through ReShade/RenoDX. Keep old
+        // VODKA profile keys readable without offering a second F10 toggle.
+        k if k == "neural_rendering" || k.starts_with("neural_rendering_") => false,
         // Not with the adaptive triggers turned off in the launcher.
         "controller_trigger_aim" | "controller_trigger_shoot" | "controller_trigger_brake" | "controller_trigger_gas"
         | "controller_trigger_stiffness" => cfg!(test) || crate::modules::gameinput::adaptive_triggers_available(),

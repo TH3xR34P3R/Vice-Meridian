@@ -128,6 +128,7 @@ export interface Config {
   rememberWindowState: boolean
   paths: Paths
   launch: LaunchOptions
+  meridianProfileAdded?: boolean
   activeProfile: string
   profiles: Record<string, { launch: LaunchOptions; settings: Values }>
   theme: Theme
@@ -212,6 +213,11 @@ export interface Hardware {
   vramBytes: number | null
   driverVersion?: string
   additionalAdapters?: { gpu: string, vramBytes: number, driverVersion?: string }[]
+  cpuModel?: string
+  systemRam?: string
+  memorySpec?: string
+  coreDisk?: string
+  gameDisk?: string
   logicalCores: number
   os: string
 }

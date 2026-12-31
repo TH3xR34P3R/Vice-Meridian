@@ -17,6 +17,7 @@ function fixture() {
   const packages = [pkg('core', 'Verified'), pkg('fx', 'Installed'), pkg('extra', 'Missing')]
   const check = (status, id) => ({ status, id, title: id, detail: 'Details' })
   const s = {
+    el: id => id === 'core-build' ? {dataset: {build: 'Test build'}} : null,
     config: { paths: { larpExe: '/install/vodka.exe' } },
     packages, runtimesChecked: true,
     hardware: { logicalCores: 12, os: 'Example OS', vramBytes: 8 * 2 ** 30, gpu: 'Example GPU' },
@@ -100,6 +101,12 @@ test('components group by plan and preserve each secondary action and inline pro
 test('Recheck all refreshes both inventories and never wipes a save result', async () => {
   const s = fixture()
   const calls = []
+  s.invoke = async (name, args) => {
+    assert.equal(name,'hardware_info')
+    assert.equal(args.larpExe,s.config.paths.larpExe)
+    calls.push('hardware')
+    return {...s.hardware,cpuModel:'Test CPU',systemRam:'16 of 32 GiB',memorySpec:'DDR5',coreDisk:'C: SSD',gameDisk:'H: HDD'}
+  }
   s.refreshPcChecks = () => calls.push('pc')
   s.refreshRuntimes = () => calls.push('components')
   s.setupResults = { problem: 'previous', 'saves:one': 'imported' }
@@ -108,7 +115,8 @@ test('Recheck all refreshes both inventories and never wipes a save result', asy
   assert.deepEqual(calls, [])
   s.setupBusy = null
   await s.runSetupAction('setup-recheck')
-  assert.deepEqual(calls, ['pc', 'components'])
+  assert.deepEqual(calls, ['pc', 'components', 'hardware'])
+  assert.match(s.renderHardware(), /Test CPU[^]*16 of 32 GiB[^]*DDR5[^]*C: SSD[^]*H: HDD[^]*Test build/)
   assert.deepEqual(s.setupResults, { 'saves:one': 'imported' })
 })
 

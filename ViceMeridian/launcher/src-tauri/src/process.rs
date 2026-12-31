@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
 pub(crate) mod crash;
+mod shader_cleanup;
 
 use crate::{
     config::{self, Config, PlayStationInput},

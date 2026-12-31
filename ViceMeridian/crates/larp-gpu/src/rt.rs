@@ -766,7 +766,8 @@ fn transient_limit(tight: bool, pressure: u32, figures: Option<crate::cardmem::F
         .is_some_and(|f| f.used.saturating_add(f.reserve()) >= f.target());
     if pressure != 0 || near_target {
         0
-    } else if tight {
+    } else if tight || crate::cardmem::pressure_figures(figures).is_some_and(|f|
+        f.used.saturating_add(f.reserve()).saturating_add(128 << 20) >= f.target()) {
         16 << 20
     } else {
         64 << 20
@@ -2496,11 +2497,32 @@ fn take_stale_tables<T>(
     Some(std::mem::replace(&mut *kept, empty))
 }
 
+// Adapt the earlier RT reclamation from Vodka Continued 6b3bc01
+// (Ibn_razzi) to our fenced spare pools. Approach the smaller cap by
+// at most one idle buffer per kind per sweep. Never touch active leases.
+fn trim_spare_excess<T>(pools: &Mutex<TransientPools<T>>, limit: u64, mut release: impl FnMut(T,u64)) {
+    if limit == 0 || limit >= 64 << 20 { return; }
+    let removed = {
+        let mut pools = pools.lock().unwrap_or_else(|e| e.into_inner());
+        pools.each_mut().map(|pool| {
+            if pool.bytes <= limit { return None; }
+            let i = pool.buffers.iter().enumerate().max_by_key(|(_, (cap,_))| *cap)?.0;
+            let (cap,buffer) = pool.buffers.swap_remove(i);
+            pool.bytes -= cap;
+            Some((buffer,cap))
+        })
+    };
+    for (buffer,bytes) in removed.into_iter().flatten() { release(buffer,bytes); }
+}
+
 /// Once per host sweep. Retire outside the cache lock. Recordings and
 /// standing top levels keep their own references to the resources they use.
 pub(crate) fn trim_live_tables() {
     if made().is_some() {
-        trim_transients();
+        let limit = trim_transients();
+        trim_spare_excess(&TRANSIENT_POOLS, limit, |buffer,bytes| {
+            crate::host::release_later(vec![buffer], bytes);
+        });
     }
     static PREVIOUS: AtomicU64 = AtomicU64::new(0);
     if let Some(old) = take_stale_tables(&LIVE, BOTTOMS.load(Ordering::Acquire), &PREVIOUS) {
@@ -9836,6 +9858,32 @@ mod prebuilt_tests {
             assert_eq!(tiny.put(64 << 10, i, 16 * mib), None);
         }
         assert_eq!(tiny.put(64 << 10, 32, 16 * mib), Some(32));
+    }
+
+    #[test]
+    fn r148_trim_only_idle_excess_in_bounded_steps() {
+        let mut f = crate::cardmem::Figures { budget: 16 << 30, system: 0, used: 0 };
+        f.used = f.target() - f.reserve() - (128 << 20) - 1;
+        assert_eq!(transient_limit(false, 0, Some(f)), 64 << 20);
+        f.used += 1;
+        let limit = transient_limit(false, 0, Some(f));
+        assert_eq!(limit, 16 << 20);
+        let pools = Mutex::new([const { TransientSpares::new() }; 3]);
+        for size in [8, 24, 20] {
+            assert_eq!(pools.lock().unwrap()[0].put(size << 20, size, 64 << 20), None);
+        }
+        let mut released = Vec::new();
+        for _ in 0..3 {
+            let before = released.len();
+            trim_spare_excess(&pools, limit, |v, bytes| {
+                assert!(pools.try_lock().is_ok());
+                assert_eq!(bytes, v << 20);
+                released.push(v);
+            });
+            assert!(released.len() <= before + 1);
+        }
+        assert_eq!(released, [24,20]);
+        assert_eq!(pools.lock().unwrap()[0].bytes, 8 << 20);
     }
 
     #[test]

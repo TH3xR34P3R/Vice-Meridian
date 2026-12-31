@@ -425,7 +425,7 @@ where
             (i, values)
         })
     });
-    let assist = (assist_enabled && len >= 8 * CHUNK).then(|| claim.clone() as Claim<T>);
+    let assist = (assist_enabled && len >= 4 * CHUNK).then(|| claim.clone() as Claim<T>);
     let join = Tail::start(worker, move || {
         let begin = std::time::Instant::now();
         let work = Arc::new(move || {
@@ -617,7 +617,7 @@ mod tests {
         let (tx, rx) = mpsc::sync_channel::<Job>(1);
         let calls = Arc::new(AtomicU64::new(0));
         let count = calls.clone();
-        let len = CHUNK * 9 + 7;
+        let len = CHUNK * 4 + 7;
         let mut work = ordered_tail(true, &tx, None, len, move |i| {
             count.fetch_add(1, Relaxed);
             i

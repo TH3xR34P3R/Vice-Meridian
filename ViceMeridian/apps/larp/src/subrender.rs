@@ -5901,6 +5901,7 @@ fn boost_current_thread_priority() -> Option<i32> {
         let target = boost_priority()?;
         let h = GetCurrentThread();
         let old = boost_from(GetThreadPriority(h), target)?;
+        if crate::run::video_timing::defer_render_boost() { return None; }
         if SetThreadPriority(h, target) != 0 {
             Some(old)
         } else {

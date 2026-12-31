@@ -182,13 +182,14 @@ impl Runner {
         kind: Kind,
         changes: Values,
         quick_play: bool,
+        clean: bool,
     ) -> Result<()> {
         let operation = self.reserve(kind)?;
         // Counted before any check, so an attempt that never started shows too.
         let attempt = self.history.lock().unwrap().begin(kind);
         let mut slot = Some(operation);
         let result = self.launch(
-            &mut slot, attempt, app, base, config, kind, changes, quick_play,
+            &mut slot, attempt, app, base, config, kind, changes, quick_play, clean,
         );
         if let Err(error) = &result {
             // Still reserved: no other attempt can begin before this one ends.
@@ -220,6 +221,7 @@ impl Runner {
         kind: Kind,
         changes: Values,
         quick_play: bool,
+        clean: bool,
     ) -> Result<()> {
         config.validate()?;
         crate::platform::ready(base)?;
@@ -233,6 +235,15 @@ impl Runner {
         configure_for_vendor(&mut config, kind, vendor)?;
         self.check_cancelled()?;
         let mut first = planned(&ctx, &config, &root, kind, false)?;
+        if kind == Kind::Play {
+            crate::system_facts::attach(&mut first, &hardware, &config.paths.larp_exe, &config.paths.game_dir);
+        }
+        if clean {
+            ensure!(kind == Kind::Shaders, "Cleanup requires shader preparation");
+            let cache = app.path().app_data_dir()?.join("cache");
+            ensure!(cache == config.paths.cache_dir, "Cleanup is available only for the default shader cache");
+            super::shader_cleanup::clean(&cache)?;
+        }
         self.check_cancelled()?;
         let overrides = if kind == Kind::Play {
             let mut changes = ctx.settings_changes(&config, changes);

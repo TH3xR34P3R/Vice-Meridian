@@ -551,7 +551,7 @@ impl Drop for ProAudio {
 }
 
 #[cfg(windows)]
-fn register_pro_audio() -> Option<ProAudio> {
+fn register_mmcss(playback: bool) -> Option<ProAudio> {
     type Set = unsafe extern "system" fn(*const u16, *mut u32) -> *mut c_void;
     type Revert = unsafe extern "system" fn(*mut c_void) -> i32;
     // Resolve both exports before acquiring anything. The host caches the DLL.
@@ -566,7 +566,7 @@ fn register_pro_audio() -> Option<ProAudio> {
     }).as_ref()?;
     let mut index = 0;
     // SAFETY: NUL-terminated task name and a writable task index.
-    let handle = unsafe { set(windows_sys::w!("Pro Audio"), &mut index) };
+    let handle = unsafe { set(if playback { windows_sys::w!("Playback") } else { windows_sys::w!("Pro Audio") }, &mut index) };
     if handle.is_null() {
         None
     } else {
@@ -575,7 +575,7 @@ fn register_pro_audio() -> Option<ProAudio> {
 }
 
 #[cfg(not(windows))]
-fn register_pro_audio() -> Option<ProAudio> {
+fn register_mmcss(playback: bool) -> Option<ProAudio> {
     None
 }
 
@@ -670,6 +670,169 @@ pub(crate) fn console_float_mode() {
     }
 }
 
+// Only dedicated threads whose entry point belongs to the loaded movie DLL.
+// Never promote a game thread just because it waits for a decoded picture.
+static VIDEO_IMAGE: OnceLock<std::ops::Range<usize>> = OnceLock::new();
+
+pub fn register_video_image(base: usize, size: usize) {
+    if base == 0 || size == 0 || std::env::var("MERIDIAN_VIDEO_WORKERS").as_deref() == Ok("0") {
+        return;
+    }
+    if let Some(end) = base.checked_add(size) {
+        let _ = VIDEO_IMAGE.set(base..end);
+    }
+}
+
+fn video_priority(current: i32, cap: Option<i32>) -> Option<i32> {
+    let target = cap.unwrap_or(1).min(1);
+    // Leave explicit idle, high, time-critical and failed queries untouched.
+    ((-2..=0).contains(&current) && current < target).then_some(target)
+}
+
+fn register_pro_audio() -> Option<ProAudio> { register_mmcss(false) }
+
+fn schedule_video_worker(entry: usize) -> Option<ProAudio> {
+    if !VIDEO_IMAGE.get().is_some_and(|range| range.contains(&entry)) { return None; }
+    video_schedule()
+}
+
+// Scoped to the dedicated Meridian producer. The MMCSS registration
+// is released on this same thread when the movie closes.
+pub fn with_video_producer(run:impl FnOnce()) {
+    title_thread();
+    let _guard = if std::env::var("MERIDIAN_VIDEO_WORKERS").as_deref()==Ok("0") ||
+        std::env::var("MERIDIAN_VIDEO_PRODUCER_QOS").as_deref()==Ok("0") {
+        None
+    } else {
+        video_schedule()
+    };
+    run();
+}
+
+// Scope priority to the thread waiting for a decoded frame. Do not
+// register the caller with MMCSS or change its affinity or power policy.
+pub fn with_video_handoff<T>(run: impl FnOnce()->T)->T {
+    use windows_sys::Win32::System::Threading::{GetThreadPriority,SetThreadPriority};
+    struct Restore(i32,i32);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            // SAFETY: synchronous closure on the same thread. Preserve
+            // priority changes made independently while we were waiting.
+            unsafe {
+                let t=current_thread();
+                if GetThreadPriority(t)==self.1 {SetThreadPriority(t,self.0);}
+            }
+        }
+    }
+    let t=current_thread();
+    // SAFETY: the pseudo-handle belongs to the current thread.
+    let before=unsafe{GetThreadPriority(t)};
+    let _guard=video_priority(before,title_priority_max()).and_then(|target|{
+        // SAFETY: target is bounded by video_priority and the title cap.
+        if unsafe{SetThreadPriority(t,target)}!=0 {Some(Restore(before,target))} else {None}
+    });
+    run()
+}
+
+#[test]
+fn handoff_restores_caller_priority() {
+    use windows_sys::Win32::System::Threading::GetThreadPriority;
+    let priority=||unsafe{GetThreadPriority(current_thread())};
+    let before=priority();
+    let inside=with_video_handoff(priority);
+    assert!(inside==before || Some(inside)==video_priority(before,title_priority_max()));
+    assert_eq!(priority(),before);
+}
+
+/// A duplicated handle keeps restoration tied to this exact thread even
+/// if its ID is reused. The video worker drops this after playback idles.
+pub struct VideoConsumer {
+    thread: OwnedHandle,
+    id: u32,
+    before: i32,
+    raised: i32,
+}
+
+impl VideoConsumer {
+    pub fn start() -> Option<Self> {
+        use windows_sys::Win32::System::Threading::{GetCurrentThreadId,GetThreadPriority,SetThreadPriority};
+        use windows_sys::Win32::Foundation::{DuplicateHandle,DUPLICATE_SAME_ACCESS};
+        use windows_sys::Win32::System::Threading::GetCurrentProcess;
+        use std::os::windows::io::FromRawHandle;
+        // SAFETY: duplicate our own pseudo-handle into a non-inheritable
+        // real handle before changing priority. No borrowed handle escapes.
+        let mut raw=std::ptr::null_mut();
+        let before=unsafe {GetThreadPriority(current_thread())};
+        let raised=video_priority(before,title_priority_max())?;
+        let process=unsafe {GetCurrentProcess()};
+        if unsafe {DuplicateHandle(process,current_thread(),process,&mut raw,0,0,DUPLICATE_SAME_ACCESS)}==0 {
+            return None;
+        }
+        // SAFETY: successful duplication transferred a unique handle.
+        let thread=unsafe {OwnedHandle::from_raw_handle(raw)};
+        if unsafe {SetThreadPriority(thread.as_raw_handle(),raised)}==0 {return None;}
+        Some(Self{thread,id:unsafe {GetCurrentThreadId()},before,raised})
+    }
+
+    pub fn current(&self)->bool {
+        use windows_sys::Win32::System::Threading::{GetCurrentThreadId,GetThreadPriority};
+        // SAFETY: self owns this handle for the entire call.
+        unsafe {GetCurrentThreadId()==self.id && GetThreadPriority(self.thread.as_raw_handle())==self.raised}
+    }
+}
+
+impl Drop for VideoConsumer {
+    fn drop(&mut self) {
+        use windows_sys::Win32::System::Threading::{GetThreadPriority,SetThreadPriority};
+        let h=self.thread.as_raw_handle();
+        // SAFETY: never apply the saved value to a different thread or
+        // overwrite a later change by the title.
+        unsafe {if GetThreadPriority(h)==self.raised {SetThreadPriority(h,self.before);}}
+    }
+}
+
+#[test]
+fn consumer_priority_restores_from_worker() {
+    use windows_sys::Win32::System::Threading::GetThreadPriority;
+    let before=unsafe{GetThreadPriority(current_thread())};
+    let guard=VideoConsumer::start();
+    if video_priority(before,title_priority_max()).is_some() {
+        assert!(guard.as_ref().is_some_and(VideoConsumer::current));
+    }
+    std::thread::spawn(move||drop(guard)).join().unwrap();
+    assert_eq!(unsafe{GetThreadPriority(current_thread())},before);
+}
+
+fn video_schedule() -> Option<ProAudio> {
+    use windows_sys::Win32::System::Threading::{GetThreadPriority, SetThreadPriority};
+    let thread = current_thread();
+    // SAFETY: only the currently starting worker's pseudo-handle is used.
+    let before = unsafe { GetThreadPriority(thread) };
+    if !(-2..=2).contains(&before) { return None; }
+    let raised = video_priority(before, title_priority_max()).is_some_and(|p| {
+        // SAFETY: same current worker. Preserve the title's configured ceiling.
+        unsafe { SetThreadPriority(thread, p) != 0 }
+    });
+    let high_qos = (raised || before == 1) && disable_thread_power_throttling(thread);
+    let playback = if std::env::var_os("LARP_TITLE_PRIORITY_MAX").is_none() && (raised || before == 1)
+        && std::env::var("MERIDIAN_VIDEO_MMCSS").as_deref() != Ok("0") {
+        register_mmcss(true)
+    } else { None };
+    tracing::info!(before, raised, high_qos, playback = playback.is_some(), "Meridian video worker");
+    playback
+}
+
+#[test]
+fn video_worker_ceiling_and_priority() {
+    assert_eq!(video_priority(-1, None), Some(1));
+    assert_eq!(video_priority(0, Some(2)), Some(1));
+    assert_eq!(video_priority(0, Some(0)), None);
+    assert_eq!(video_priority(-2, Some(-1)), Some(-1));
+    for existing in [-15, 1, 2, 15, i32::MAX] {
+        assert_eq!(video_priority(existing, None), None);
+    }
+}
+
 /// A title thread's start routine and its parameter, for [`title_start`].
 struct Start {
     start: extern "system" fn(*mut c_void) -> u32,
@@ -683,6 +846,7 @@ extern "system" fn title_start(start: *mut c_void) -> u32 {
     // thread alone.
     let Start { start, parameter } = *unsafe { Box::from_raw(start.cast::<Start>()) };
     console_float_mode();
+    let _video_schedule = schedule_video_worker(start as usize);
     // The title sets audio priority on suspended threads before ResumeThread.
     // MMCSS is caller-only. Read our own priority here, avoiding stale thread
     // IDs, a cross-thread handshake and checks in the packet or sleep paths.

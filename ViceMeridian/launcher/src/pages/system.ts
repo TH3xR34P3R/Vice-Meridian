@@ -532,7 +532,10 @@ function renderHardware(): string {
     [t('Graphics'), compactGpuName(hw?.gpu)],
     [t('VRAM'), hw?.vramBytes ? t('{0} GB', Math.round(hw.vramBytes / 2 ** 30)) : unknown],
     [t('Driver'), version || (driver?.detail ? backendText(driver.detail) : state.setupLoading ? t('Checking…') : t('Not reported'))],
-    [t('CPU'), hw?.logicalCores ? t('{0} threads', hw.logicalCores) : unknown],
+    [t('CPU'), [hw?.cpuModel, hw?.logicalCores ? t('{0} threads', hw.logicalCores) : ''].filter(Boolean).join(' · ') || unknown],
+    ['RAM', [hw?.systemRam, hw?.memorySpec].filter(Boolean).join(' · ') || unknown],
+    ['Core storage', hw?.coreDisk || unknown],
+    ...(hw?.gameDisk ? [['Game storage', hw.gameDisk]] : []),
     [t('OS'), hw?.os || unknown],
   ]
   return `<dl class="system-hardware">${facts.map(([label, value]) =>
@@ -640,7 +643,9 @@ async function runSetupAction(name: string, triggerBtn?: HTMLButtonElement): Pro
     case 'setup-recheck':
       if (state.setupLoading || state.runtimeLoading || state.runtimeBusy) return
       for (const check of state.setupChecks) delete state.setupResults[check.id]
-      await Promise.all([refreshPcChecks(), state.runtimeAuto?.active ? undefined : refreshRuntimes()])
+      await Promise.all([refreshPcChecks(), state.runtimeAuto?.active ? undefined : refreshRuntimes(),
+        invoke<NonNullable<typeof state.hardware>>('hardware_info', { larpExe: state.config.paths.larpExe, gameDir: state.config.paths.gameDir }).then(hw => { state.hardware = hw })])
+      if (state.tab === 'System') views.renderPane()
       break
     case 'setup-pagefile':
       // The 1455 notice opens the same reviewed preview as the System row.

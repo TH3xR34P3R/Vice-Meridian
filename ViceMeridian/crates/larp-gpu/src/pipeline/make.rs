@@ -40,6 +40,7 @@ use crate::list::{WorkerSlot, pack_owner, unpack_owner};
 use super::{Shader, headroom};
 use super::host::{GraphicsState, HostPipeline};
 
+mod later;
 mod prebind;
 
 /// Startup preload priority tiers for graphics pipelines kept resident in RAM.
@@ -398,6 +399,7 @@ pub(crate) struct Pending {
     queue_state: AtomicU8,
     owner: AtomicU64,
     /// Startup preload tier ([`TIER_NONE`]..=[`TIER_PREDICTED`]).
+    later: AtomicU8,
     preload_tier: AtomicU8,
     made: OnceLock<Option<HostPipeline>>,
     // Published only after ready has accounted for first use. A preloaded
@@ -461,6 +463,7 @@ impl Pending {
             graphics,
             queue_state: AtomicU8::new(NOT_QUEUED),
             owner: AtomicU64::new(0),
+            later: AtomicU8::new(later::NO),
             preload_tier: AtomicU8::new(tier),
             made: OnceLock::new(),
             drawn: Default::default(),
@@ -486,6 +489,7 @@ impl Pending {
             graphics: None,
             queue_state: AtomicU8::new(NOT_QUEUED),
             owner: AtomicU64::new(0),
+            later: AtomicU8::new(later::NO),
             preload_tier: AtomicU8::new(TIER_NONE),
             made: OnceLock::new(),
             drawn: Default::default(),
@@ -516,6 +520,7 @@ impl Pending {
         if self.computes() {
             return false;
         }
+        if let Some(keep) = later::keeps(self) { return keep; }
         let tier = self.preload_tier();
         if tier == TIER_PREDICTED {
             // Recheck at execution: live creation and replay can run far
@@ -599,6 +604,7 @@ impl Pending {
             return;
         }
         let keep_preload = prefetched || self.should_preload_keep();
+        if !keep_preload { later::left_out(self); }
         // Lazy mode has no obligation to populate a blob for a prediction
         // refused under pressure. A concurrent draw still wins under QUEUE.
         if !keep_preload && self.preload_tier() == TIER_PREDICTED && lazy_pipelines()
@@ -2189,9 +2195,9 @@ fn listed(lazy: bool, replay_drawn: bool, plan: Predictions, baseline: ProgressC
         } else {
             // A late record can select an earlier pipeline. Consume the list
             // into shared handles, releasing its shader names as we go, then
-            // queue bases and variants in the original order.
-            let pending: Vec<_> = resolved.collect();
-            for p in pending {
+            // retain order within each group and keep full coverage.
+            let (hot, cold): (Vec<_>, Vec<_>) = resolved.partition(|p| p.computes() || drawn_keys.contains(p.key()));
+            for p in hot.into_iter().chain(cold) {
                 let variant = !target_sets.is_empty()
                     && p.graphics.as_ref().is_some_and(|g| target_sets.contains(&g.target_set()));
                 enqueue(p, variant);
@@ -2409,6 +2415,7 @@ pub fn wait_until_all_made() {
         crate::host::apply_background_mode(h);
     }
     super::shed_dxil();
+    later::phases_built();
     let held_ms = began.elapsed().as_millis() as u64;
     super::blobs::report_cache_reuse("render phases");
     tracing::info!(
@@ -2708,6 +2715,7 @@ fn progress(baseline: ProgressCounts) {
         let mut batch_from = FINISHED.load(Ordering::Relaxed);
         let mut empty_since: Option<Instant> = None;
         let mut shown = None;
+        let mut samples = std::collections::VecDeque::<(Instant, u64)>::new();
         let mut window = ProgressWindow::new(baseline);
         let mut stall = StallWatch::default();
         let mut cache_check = CacheCheck::default();
@@ -2750,6 +2758,19 @@ fn progress(baseline: ProgressCounts) {
                     );
                 }
             }
+            let now = Instant::now();
+            if waiting == 0 || samples.back().is_some_and(|&(_, n)| n > finished) { samples.clear(); }
+            while samples.front().is_some_and(|&(t, _)| now.duration_since(t).as_secs() >= 20) {
+                samples.pop_front();
+            }
+            if waiting != 0 { samples.push_back((now, finished)); }
+            let stalled = samples.iter().any(|&(t, n)| n == finished && now.duration_since(t).as_secs() >= 5);
+            let rate = samples.front().map_or(0, |&(t, n)| {
+                let ms = now.duration_since(t).as_millis() as u64;
+                if stalled || ms < 3000 || finished - n < 2 { 0 }
+                else { (finished - n).saturating_mul(10000) / ms }
+            });
+            larp_overlay::perf::set_pipeline_rate(rate);
             // Report once per stall, even with the banner hidden.
             stall.check(waiting, finished, Instant::now(), || report_stall(waiting, finished));
             if waiting == 0 {
@@ -2774,6 +2795,7 @@ fn progress(baseline: ProgressCounts) {
                     if shown.take().is_some() {
                         crate::overlay::hide_top();
                     }
+                    if !phases_pending(&LISTING,&WAITING) && !AT_PHASES.load(Ordering::Relaxed) { later::tick(); }
                     continue;
                 }
             } else {
@@ -2790,10 +2812,18 @@ fn progress(baseline: ProgressCounts) {
             } else {
                 None
             };
-            let state = (text, made, of, pressure);
+            let state = (text, made, of, pressure, rate);
             if visible && shown != Some(state) {
                 shown = Some(state);
-                crate::overlay::show_progress(progress_panel(text, made, of, pressure));
+                let mut panel = progress_panel(text, made, of, pressure);
+                if let larp_overlay::Notice::Progress { detail, done: Some(_), .. } = &mut panel {
+                    if waiting > 0 {
+                        let line = detail.get_or_insert_with(String::new);
+                        if !line.is_empty() { line.push_str("  "); }
+                        line.push_str(&format!("ETA {}", larp_overlay::perf::pipeline_eta(waiting)));
+                    }
+                }
+                crate::overlay::show_progress(panel);
             } else if !visible && shown.take().is_some() {
                 crate::overlay::hide_top();
             }
@@ -4325,6 +4355,7 @@ fn spawn_worker(
                 };
                 job.prepare();
                 worker_makes(&job.p, asked, |p| p.make(prebind_on_worker));
+                later::note(&job.p);
             }
         });
     spawned

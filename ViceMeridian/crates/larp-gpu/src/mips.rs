@@ -804,7 +804,7 @@ pub(crate) enum Op {
 // SAFETY: D3D12 resources are free-threaded.
 unsafe impl Send for Op {}
 
-mod pace;
+pub(crate) mod pace;
 struct Operations {
     ops: pace::Waiting,
     // Parallel to just the loaded Shows, in the same critical section.
