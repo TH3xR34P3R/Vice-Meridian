@@ -34,6 +34,7 @@ fn launcher_settings() -> impl Iterator<Item = &'static title::Setting> {
 
 pub fn definitions() -> Vec<Definition> {
     launcher_settings()
+        .filter(|def| def.key != "shader_progress")
         .map(|def| Definition {
             key: def.key,
             label: def.label,

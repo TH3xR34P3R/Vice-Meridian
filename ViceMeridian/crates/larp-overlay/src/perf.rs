@@ -293,6 +293,12 @@ mod tests {
 
 static PIPELINE_RATE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+static PROVISIONAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn set_pipeline_estimate(tenths: u64, provisional: bool) {
+    PROVISIONAL.store(provisional, std::sync::atomic::Ordering::Relaxed);
+    set_pipeline_rate(tenths);
+}
+
 pub fn set_pipeline_rate(tenths: u64) {
     PIPELINE_RATE.store(tenths, std::sync::atomic::Ordering::Relaxed);
 }
@@ -301,5 +307,6 @@ pub fn pipeline_eta(left: u64) -> String {
     let rate = PIPELINE_RATE.load(std::sync::atomic::Ordering::Relaxed);
     if rate == 0 { return "Calculating...".into(); }
     let seconds = left.saturating_mul(10).div_ceil(rate);
-    format!("{}:{:02} ({:.1}/s)", seconds / 60, seconds % 60, rate as f64 / 10.0)
+    let prefix = if PROVISIONAL.load(std::sync::atomic::Ordering::Relaxed) { "~" } else { "" };
+    format!("{prefix}{}:{:02} ({:.1}/s)", seconds / 60, seconds % 60, rate as f64 / 10.0)
 }

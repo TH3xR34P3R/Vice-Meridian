@@ -9,6 +9,25 @@
 //! refusals, bypasses of waiting requests and the decoded-result store's
 //! counts. A release build keeps the same calls, which do nothing.
 
+// Exclusive per-worker timings for the release route log. Charge
+// nested decompression separately from the surrounding destination write.
+thread_local! {
+    static PARTS: std::cell::Cell<[u64; 5]> = const { std::cell::Cell::new([0;5]) };
+}
+pub(super) fn take_parts() -> [u64;5] { PARTS.replace([0;5]) }
+#[cfg(not(feature="diagnostics"))]
+fn route_phase<T>(phase: Phase, f: impl FnOnce()->T) -> T {
+    let before=PARTS.get().iter().sum::<u64>();
+    let start=std::time::Instant::now();
+    let result=f();
+    let elapsed=start.elapsed().as_micros() as u64;
+    let mut parts=PARTS.get();
+    let nested=parts.iter().sum::<u64>().saturating_sub(before);
+    parts[phase as usize]+=elapsed.saturating_sub(nested);
+    PARTS.set(parts);
+    result
+}
+
 /// Where a worker's time goes while it runs a request.
 #[derive(Clone, Copy)]
 pub(super) enum Phase {
@@ -57,8 +76,8 @@ mod off {
         }
     }
 
-    pub(crate) fn timed<T>(_: Phase, f: impl FnOnce() -> T) -> T {
-        f()
+    pub(crate) fn timed<T>(phase: Phase, f: impl FnOnce() -> T) -> T {
+        super::route_phase(phase, f)
     }
     pub(crate) fn started(_: Stamp) {}
     pub(crate) fn finished(_: &super::super::Request, _: Served) {}

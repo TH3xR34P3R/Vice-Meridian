@@ -1738,7 +1738,8 @@ impl WorkQueue<TextureJob> {
             return Given::Queued;
         }
         let required = matches!(&job, TextureJob::Confirm(_));
-        self.enqueue_reserved(job, required, 8).map_or_else(|(why, _)| why, |_| Given::Queued)
+        let reserve = if crate::city_work::contended() { 32 } else if required || !crate::city_work::active() { 8 } else { 16 };
+        self.enqueue_reserved(job, required, reserve).map_or_else(|(why, _)| why, |_| Given::Queued)
     }
 }
 
@@ -1772,6 +1773,13 @@ fn texture_maker() -> Option<&'static WorkQueue<TextureJob>> {
 /// Has `hosted`'s host texture made ahead of the drain that records its
 /// upload (`Host::mips_send`), on the creation pool.
 fn made_ahead(hosted: &Arc<Hosted>) {
+    // Leave room in the shared FIFO for confirmed requests. A skipped
+    // speculative job retains its original lazy creation path and mip level.
+    if crate::city_work::active() && crate::texevents::early_undrained().0 >=
+        crate::city_work::texture_limit(true, crate::city_work::contended()) {
+        add(EARLY_HELD_BACK, 1);
+        return;
+    }
     if hosted.made().is_some() || hosted.unmade() || !hosted.give_early() {
         return;
     }
@@ -1806,6 +1814,12 @@ fn make_early(hosted: Arc<Hosted>) {
         hosted.not_given_early();
         return;
     }
+    let desc = hosted.desc();
+    let Some(_reservation) = crate::route_pressure::admit(desc.Width, desc.Height, desc.DepthOrArraySize) else {
+        add(EARLY_HELD_BACK, 1);
+        hosted.not_given_early();
+        return;
+    };
     let made = hosted.make_early();
     add(
         match made {
@@ -1895,9 +1909,11 @@ impl<T> WorkQueue<T> {
         }).unwrap_or_else(|e| e.into_inner());
         // A drop confirmation can unblock a pending change. With both
         // lanes busy, give speculative creation at least every fourth turn.
-        const BURST: u8 = 3;
+        // Required allocation confirmations can unblock texture replacement.
+        // Even under load leave at least every eighth turn for speculation.
+        let burst = if state.confirmations.len() >= 8 && crate::city_work::active() { 7 } else { 3 };
         let item = if !state.confirmations.is_empty()
-            && (state.jobs.is_empty() || state.consecutive < BURST)
+            && (state.jobs.is_empty() || state.consecutive < burst)
         {
             state.consecutive = if state.jobs.is_empty() { 0 } else { state.consecutive + 1 };
             state.confirmations.pop_front()

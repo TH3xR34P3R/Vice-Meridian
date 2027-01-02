@@ -343,6 +343,8 @@ pub fn run(
     larp_hle::settings::load(settings);
     larp_gpu::windowplace::remember_in(larp_hle::runtime::title().window_file());
     larp_loader::report_crashes();
+    // SAFETY: this image remains mapped and its main thread has not started.
+    unsafe { larp_loader::install_city_fixes(&hash, image.base()) };
     if std::env::var_os("LARP_PARACHUTE_GUARD").is_some_and(|value| value == "1") {
         if larp_loader::enable_parachute_guard(&hash, image.base()) {
             tracing::info!("parachute mission guard enabled");

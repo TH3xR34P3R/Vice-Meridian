@@ -247,6 +247,7 @@ impl Runner {
         self.check_cancelled()?;
         let overrides = if kind == Kind::Play {
             let mut changes = ctx.settings_changes(&config, changes);
+            changes.insert("shader_progress".into(), if config.launch.hide_pipeline_banner { "off" } else { "on" }.into());
             if crate::reno::local_provider(&config.paths.larp_exe) {
                 if root.join("mfg/MFGUnlocker.dll").is_file() {
                     crate::reno::separate(&root)?;

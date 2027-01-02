@@ -631,7 +631,14 @@ pub(super) fn take(movie:usize)->Option<Position> {
         let begin=Instant::now();
         assisted=if buffered || budget.is_zero() || (guard.prefetch && worker_only()){0}else{assist_native(movie,&mut guard)};
         assist_us=if assisted==0 {0} else {begin.elapsed().as_micros() as u64};
-        let (mut slot,requested,hit)=transfer(&w.shared,guard,budget,until);
+        // During sustained pressure, count lock and assistance time against
+        // the handoff. Preserve the original native fallback and frame order.
+        let remaining = if larp_gpu::city_work::active() {
+            budget.saturating_sub(started.elapsed())
+        } else {
+            budget
+        };
+        let (mut slot,requested,hit)=transfer(&w.shared,guard,remaining,until);
         poll_hit=hit;
         dispatch_us=slot.started_at.zip(slot.requested_at)
             .map_or(0,|(start,request)|start.saturating_duration_since(request).as_micros() as u64);

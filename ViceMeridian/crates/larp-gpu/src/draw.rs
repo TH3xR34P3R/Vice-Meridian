@@ -6258,6 +6258,7 @@ mod span_snapshot;
 /// copies by the memory it is told for.
 struct Picks<T = crate::shadow::Shadow> {
     scratch: Vec<u32>,
+    slot_bits: Vec<u64>,
     granular: bool,
     span_cache: bool,
     shared_snapshot: bool,
@@ -6296,6 +6297,7 @@ impl<T> Default for Picks<T> {
         static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         Self {
             scratch: Vec::new(),
+            slot_bits: Vec::new(),
             granular: *ON.get_or_init(|| {
                 std::env::var("LARP_VM_GRANULAR_PICKS").is_ok_and(|s| s.trim() == "1")
             }),
@@ -10486,10 +10488,7 @@ impl State {
         };
         // Draining the bitset visits each written slot once in index order.
         // Only release, watch and full sweeps can append unordered duplicates.
-        if slots.len() != sorted_prefix {
-            slots.sort_unstable();
-            slots.dedup();
-        }
+        crate::frame_work::order(&mut slots, &mut picks.slot_bits, sorted_prefix);
         if all {
             why[3] = slots.len() as u64;
         }
@@ -16081,7 +16080,7 @@ impl State {
             #[cfg(feature = "diagnostics")]
             self.note_views(list, false, None);
             inc_drawn();
-            if crate::rrraw::armed() && vertices == 3 && instances == 1 {
+            if vertices == 3 && instances == 1 && crate::rrraw::armed() {
                 self.raw_trace_drawn(list);
             }
         }

@@ -579,6 +579,20 @@ function handleProcessStatus(payload: DiagnosticStatus): void {
     if (!hasSummary) showProcessResult(state.process)
     if (state.process.kind === 'play') {
       if (state.tab === 'Saves') void refreshSaveSources()
+      if (wasActive && !state.process.failed && state.config.paths.dataDir) {
+        const dataDir = state.config.paths.dataDir
+        const profile = state.config.activeProfile
+        const previous = state.config.launch.hidePipelineBanner
+        void invoke<Record<string, string>>('load_settings', { dataDir }).then(async values => {
+          if (state.process?.active || state.config.paths.dataDir !== dataDir ||
+              state.config.activeProfile !== profile || state.config.launch.hidePipelineBanner !== previous) return
+          const hidden = values.shader_progress === 'off'
+          if (hidden === previous) return
+          state.config.launch.hidePipelineBanner = hidden
+          await saveConfig()
+          if (state.tab === 'Settings') refreshSettingsViewPreservingFocus()
+        }).catch(error => setNotice(error, true))
+      }
       void refreshSettings()
       void refreshBindings()
     }

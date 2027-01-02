@@ -2943,7 +2943,7 @@ pub(crate) fn bulk_building() -> bool {
 pub(crate) use make::{
     avail_memory_headroom, drawn_preload_floor, memory_freed, recovering_preloads, resample_drawn_preloads,
 };
-pub use make::with_render_phase_preloads;
+pub use make::{with_render_phase_preloads, show_shader_progress};
 
 #[test]
 fn only_a_working_render_phase_barrier_allows_input_during_startup() {

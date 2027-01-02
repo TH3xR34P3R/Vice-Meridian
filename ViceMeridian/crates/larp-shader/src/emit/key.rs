@@ -266,6 +266,7 @@ impl EffectiveSettings {
         // The original amd and amd-wine fixtures both represent an RX 7900.
         // Encode deviations from that mapping, so existing output keys for
         // unchanged programs survive. Unknown AMD devices remain distinct.
+        if *rdna3 { out.extend(b"meridian-wire-coverage-v1"); }
         if *rdna3 != (*amd && !*rdna2 && !*rx9000) {
             out.extend(b"rdna3-override");
         }

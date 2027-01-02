@@ -2904,7 +2904,25 @@ pub(crate) fn structure(list: &HostList, title: Option<u64>, hash: &str, view: u
     list.note_rt_read();
     let pool = ready.copies.gpu;
     if let Some(title) = title {
-        let held = readers(title, list.id());
+        let mut held = readers(title, list.id());
+        // A builder can publish between the generation lookup and the block
+        // lookup. Recheck once with the same list visibility rules, never wait
+        // for a future list and never trace an unbuilt Radeon TLAS.
+        let guarded = !held.first().is_some_and(|s| s.top)
+            && drop_unbuilt() && title != 0 && in_structure_memory(title);
+        if guarded {
+            held = readers(title, list.id());
+            if !held.first().is_some_and(|s| s.top) {
+                if crate::frame_work::skip_direct(hash, crate::vendor::policy().force_drop_all_direct) {
+                    count(hash, P_DROPPED);
+                    dropped_unbuilt(hash, title, "a top level in the title's structure memory not built yet");
+                    return None;
+                }
+                RT_EMPTY_RETRIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            } else {
+                RT_READY_RETRIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
         if let Some(s) = held.first().filter(|s| s.top) {
             let binding = (s.gpu, pool + s.range.as_ref().map_or(0, |r| r.at));
             for g in held {
@@ -2914,26 +2932,14 @@ pub(crate) fn structure(list: &HostList, title: Option<u64>, hash: &str, view: u
             return Some(binding);
         }
     }
-    // A top level in the title's structure memory whose first build has not been recorded
-    // yet: the dispatch is dropped until it has been, not bound to the empty one (SousaTrashBin
-    // 747eec1). With a warm driver cache the title's first builds are recorded before the first
-    // dispatches that trace them. With a cold cache (the driver making pipelines as they are
-    // first used) the builds are recorded seconds later, and a program that traces the empty
-    // top level there never ends: 3592426e3e9142d8 (Primary_GatherVBuffer_WithFar), the first
-    // world frames after a driver cache rebuild, device removed 0x887A0006. A view of an
-    // address outside that memory still gets the empty one. `LARP_DROP_UNBUILT_RT=0` binds the
-    // empty one as before.
-    if drop_unbuilt()
-        && let Some(t) = title.filter(|&t| t != 0 && in_structure_memory(t))
-    {
-        count(hash, P_DROPPED);
-        dropped_unbuilt(hash, t, "a top level in the title's structure memory not built yet");
-        return None;
-    }
+    // Other direct queries can run against the retained empty scene until the build is visible.
     list.keep(&ready.empty);
     count(hash, P_BOUND_EMPTY);
     Some((ready.empty_gpu, pool))
 }
+
+pub(crate) static RT_EMPTY_RETRIES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub(crate) static RT_READY_RETRIES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Whether `at` lies in a block of the title's structure memory ([`Block`], named by its card
 /// address): a top level the title allocated, built or not.

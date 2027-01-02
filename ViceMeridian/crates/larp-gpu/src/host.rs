@@ -2810,6 +2810,7 @@ pub(crate) fn log_removal_context() {
         return;
     }
     tracing::error!("device removal: {}", removal_context());
+    crate::loading_room::loss();
     crate::cardmem::log_loss_budget();
     let Some(flights) = line_snapshot(0) else {
         tracing::error!("device removal: line of flights unavailable");
@@ -4169,6 +4170,7 @@ fn host_for(usage: HostUse) -> Result<&'static Host, &'static str> {
         let host = create(usage, select_device)?;
         if usage == HostUse::Gameplay {
             sample_shadow_ram(false);
+            crate::loading_room::begin();
             crate::ram::start();
         }
         Ok(host)
@@ -12850,7 +12852,13 @@ fn relay_worker() {
                     })
                 };
                 if waited.is_err() {
-                    std::thread::sleep(std::time::Duration::from_millis(1));
+                    // A fence can complete while its event is being registered.
+                    // Re-enter the normal landing/device-loss check immediately
+                    // in that case. Keep the bounded polling fallback otherwise.
+                    // SAFETY: the relay owns a live host fence for this queue.
+                    if unsafe { host.fences[queue].GetCompletedValue() } < target {
+                        std::thread::sleep(std::time::Duration::from_millis(1));
+                    }
                 }
                 RELAY_STATS[2].fetch_add(waiting.elapsed().as_micros() as u64, Ordering::Relaxed);
             }
@@ -22579,12 +22587,18 @@ impl Meter {
                     ])
                 {
                     let (submitted, finished) = submissions();
+                    let [held, slot_max_us, slot_slow, readback_frames, readback_bytes, pending_reads,
+                        pso_queue_max_us, pso_queue_slow, pso_create_max_us, pso_create_slow] = crate::route_pressure::take();
+                    tracing::info!(held, slot_max_us, slot_slow, readback_frames, readback_bytes, pending_reads,
+                        pso_queue_max_us, pso_queue_slow, pso_create_max_us, pso_create_slow, "Meridian route pressure");
                     let [video_frames, video_uploads, video_max_us, video_failed, video_gap_us, video_queue_us, video_superseded, video_skipped, video_direct, video_waits, video_wait_us, video_timeouts, video_skip_requests] = crate::texevents::video_sample();
                     tracing::info!(
                         video_frames, video_uploads, video_max_us, video_failed, video_gap_us, video_queue_us, video_superseded, video_skipped, video_direct, video_waits, video_wait_us, video_timeouts, video_skip_requests,
                         end_seq, gpu_wait_us, heapfeed_us, pso_us, residency_us, card_copies, card_barriers,
                         submitted, finished, cpu_total_us = approach::process_us(),
                         mip_requested_total = crate::mips::TRACE_READ_BYTES.load(Ordering::Relaxed),
+                        city_scheduling = crate::city_work::active(),
+                        translation_backoff = crate::city_work::contended(),
                         texture_pending = crate::texevents::early_undrained().0,
                         inline_drops_total = crate::mips::TRACE_DROP_INLINE.load(Ordering::Relaxed),
                         "Meridian route workload"
@@ -22604,6 +22618,13 @@ impl Meter {
                 // cannot be summed or subtracted from wall-clock time.
                 tracing::warn!(
                     dt_ms = format_args!("{:.1}", f64::from(dt_us) / 1e3),
+                    // Wall-clock edges, independent of overlapping worker counters.
+                    frame_id = frame_id,
+                    before_present_ms = start.map(|entry| entry.saturating_duration_since(before).as_secs_f64() * 1000.0),
+                    in_present_ms = start.map(|entry| now.saturating_duration_since(entry).as_secs_f64() * 1000.0),
+                    present_overlap = start.is_some_and(|entry| entry < before),
+                    rt_fallback_total = crate::rt::RT_EMPTY_RETRIES.load(Ordering::Relaxed),
+                    rt_recovered_total = crate::rt::RT_READY_RETRIES.load(Ordering::Relaxed),
                     present_ms = format_args!("{:.1}", h_us[HITCH_PRESENT] as f64 / 1e3),
                     dlssfg_ms = format_args!("{:.1}", h_us[HITCH_DLSSFG] as f64 / 1e3),
                     prep_ms = format_args!("{:.1}", h_us[HITCH_PREP] as f64 / 1e3),
@@ -22828,6 +22849,9 @@ impl Meter {
         #[cfg(feature = "diagnostics")]
         crate::nullviews::line(frames);
         let gpu_percent = card_clock_line(frames, ms);
+        crate::city_work::observe_interval(ms, gpu_percent, frames);
+        crate::route_pressure::refresh(crate::cardmem::figures().filter(|f| crate::city_work::valid_budget(f.budget))
+            .map(|f| (f.target(), f.used, f.reserve())));
         evidence_sample(interval_frames, interval_draws, dropped_count, indirect_count, gpu_percent);
         crate::overlay::perf::second(gpu_percent, copy_mb);
         crate::hostmem::second();
@@ -24059,6 +24083,7 @@ impl Host {
         // the first world frame in seven runs, and the memory line,
         // seconds later, was the first to show it. We reserve nothing
         // and make the swap chain once, at the start.)
+        crate::loading_room::note(own.Budget, own.CurrentUsage, shared.CurrentUsage);
         let now = [own.Budget, own.CurrentUsage, shared.CurrentUsage];
         let last = [0, 1, 2].map(|i| CARD_MEMORY[i].swap(now[i], Ordering::Relaxed));
         if last[0] != 0 && last[0].abs_diff(own.Budget) >= (256u64 << 20) {
@@ -24787,7 +24812,7 @@ mod removal_tests {
         assert!(text.contains("no command lists"));
         let history = [D3D12_AUTO_BREADCRUMB_OP_DISPATCH];
         let mut node = D3D12_AUTO_BREADCRUMB_NODE {
-            pCommandListDebugNameW: w!("  dlss\r\nnr "),
+            pCommandListDebugNameW: w!("  dlss\nnr "),
             pCommandListDebugNameA: c"fallback".as_ptr().cast(),
             pCommandHistory: history.as_ptr(),
             BreadcrumbCount: 1,

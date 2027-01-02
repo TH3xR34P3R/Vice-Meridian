@@ -155,6 +155,7 @@ impl Rule {
 /// The time of the last frames in which the scripts ran.
 struct Clock {
     meter: Meter,
+    recovery: larp_gpu::city_work::Recovery,
     /// When each ended, in seconds: a ring, the newest at `head`.
     ends: Vec<f64>,
     head: usize,
@@ -165,7 +166,7 @@ impl Clock {
     /// As if there had been 30 frames a second so far.
     fn new() -> Self {
         let ends = (0..FRAMES).map(|i| (i as f64 - (FRAMES - 1) as f64) * CONSOLE_STEP).collect();
-        Clock { meter: Meter::default(), ends, head: FRAMES - 1, step: CONSOLE_STEP }
+        Clock { meter: Meter::default(), recovery: Default::default(), ends, head: FRAMES - 1, step: CONSOLE_STEP }
     }
 
     /// A frame of `step` seconds. The title keeps it between 1/3000 and 1/15; what cannot be one is left out.
@@ -268,9 +269,16 @@ unsafe extern "system" fn run(flag: u64) -> u64 {
     let report = {
         let mut clock = CLOCK.lock().unwrap_or_else(|e| e.into_inner());
         let clock = clock.get_or_insert_with(Clock::new);
-        clock.add(step);
+        let now = std::time::Instant::now();
+        let wall = clock.meter.last.map_or(0.0, |last| now.saturating_duration_since(last).as_secs_f64());
+        let adjusted = clock.recovery.update(step, wall, larp_gpu::city_work::active());
+        clock.meter.window.adjustment_us += ((adjusted-step)*1e6).round() as i64;
+        if clock.meter.last.is_some() { clock.meter.window.applied_us += (adjusted as f64 * 1e6).round() as u64; }
+        clock.meter.window.smoothed += u64::from(adjusted != step);
+        clock.add(adjusted);
         fill(NUMBERS, clock);
-        clock.meter.sample(std::time::Instant::now(), step)
+        // Keep the meter on the original engine step for route comparisons.
+        clock.meter.sample(now, step)
     };
     if let Some(stats) = report { tracing::info!(?stats, "script clock (microseconds)"); }
     // SAFETY: the function the call went to, compared as this was placed, with its own argument.
@@ -555,7 +563,7 @@ mod tests {
 }
 
 #[derive(Default,Debug)]
-struct Window { ticks:u64, wall:u64, script:u64, longest_gap:u64, over_budget:u64, recovered:u64, outstanding:u64 }
+struct Window { applied_us:u64, ceiling_ticks:u64, fast_ticks:u64, adjustment_us:i64, smoothed:u64, ticks:u64, wall:u64, script:u64, longest_gap:u64, over_budget:u64, recovered:u64, outstanding:u64 }
 #[derive(Default)]
 struct Meter { last:Option<std::time::Instant>, window:Window, debt:u64 }
 impl Meter {
@@ -570,6 +578,8 @@ impl Meter {
         w.script+=script;
         w.longest_gap=w.longest_gap.max(wall);
         w.over_budget+=u64::from(wall>66667);
+        w.ceiling_ticks+=u64::from(script.abs_diff(66_667)<=5 && wall>66_667);
+        w.fast_ticks+=u64::from(script>wall+wall/20);
         w.recovered+=self.debt.min(script.saturating_sub(wall));
         self.debt=(self.debt+wall).saturating_sub(script);
         w.outstanding=self.debt;

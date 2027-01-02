@@ -32,7 +32,8 @@ const singles = JSON.parse(bindings.match(/const SINGLE_KEY_ACTIONS:[^=]+= &(\[[
 const regular = [...title.matchAll(/key: "([^"]+)"[\s\S]*?target: ([^,\n]+)[\s\S]*?when: When::(\w+)/g)]
 const raw = [...title.matchAll(/untested\("([^"]+)".*When::(\w+)/g)]
 const definitions = [
-  ...regular.map(([, key]) => ({ key, advanced: false })),
+  // The launcher exposes this preference as hidePipelineBanner.
+  ...regular.filter(([, key]) => key !== 'shader_progress').map(([, key]) => ({ key, advanced: false })),
   ...raw.map(([, key]) => ({ key, advanced: true })),
 ]
 
@@ -145,6 +146,8 @@ test('each editable launcher, title, path and binding setting has exactly one se
     'rememberWindowState', 'playtime', 'desktopShortcut', 'aspectRatio',
   ]
   const keys = sections.flatMap(s => s.keys)
+  assert.equal(keys.filter(k => k === 'hidePipelineBanner').length, 1)
+  assert.ok(!keys.includes('shader_progress'))
   assert.equal(keys.length, new Set(keys).size)
   assert.deepEqual(keys.sort(), expected.sort())
   assert.deepEqual(Object.keys(actionContexts).sort(), actions.sort())

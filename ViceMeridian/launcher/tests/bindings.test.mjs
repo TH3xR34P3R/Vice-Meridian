@@ -16,7 +16,7 @@ function fixture() {
   const toolbar = { title: 'game/bindings.ini', textContent: 'game/bindings.ini (will be created on edit)' }
   const calls = [], saved = []
   const state = {
-    config: { paths }, bindingsRevision: 0, bindingsQueue: Promise.resolve(), bindingsSaveTimer: undefined,
+    config: { paths, launch: { hidePipelineBanner: false } }, bindingsRevision: 0, bindingsQueue: Promise.resolve(), bindingsSaveTimer: undefined,
     bindingsState: undefined, bindingsSource: undefined, bindingsLoading: false, bindingsError: undefined, capturingBind: null,
     tab: 'Settings', settingsTab: 'keybinds', savingCount: 0, structuredClone, t: String,
     process: { active: true }, stopping: false, telemetry: {}, setNotice() {}, updateChrome() {}, refreshSettings() {},
@@ -103,15 +103,17 @@ test('Play ending reloads the F10 mapping before an unrelated edit', async () =>
   const calls = []
   state.invoke = (command, args) => {
     calls.push([command, structuredClone(args)])
+    if (command === 'load_settings') return Promise.resolve({ shader_progress: 'off' })
     return { source: { path: 'data/bindings.ini', digest: 'f10' }, bindings: { keys: { A: ['X'] } }, error: null }
   }
   state.handleProcessStatus({ kind: 'play', active: false })
   await tick()
   state.bindingsState.keys.B = ['C']
   await state.persistBindings()
-  assert.deepEqual(calls.map(([op]) => op), ['load_bindings', 'save_bindings'])
-  assert.deepEqual(calls[1][1].expected, { path: 'data/bindings.ini', digest: 'f10' })
-  assert.deepEqual(calls[1][1].bindings.keys, { A: ['X'], B: ['C'] })
+  assert.deepEqual(calls.map(([op]) => op), ['load_settings', 'load_bindings', 'save_bindings'])
+  assert.equal(state.config.launch.hidePipelineBanner, true)
+  assert.deepEqual(calls[2][1].expected, { path: 'data/bindings.ini', digest: 'f10' })
+  assert.deepEqual(calls[2][1].bindings.keys, { A: ['X'], B: ['C'] })
 })
 
 test('editing the fallback for a missing configured path pins the file actually written', async () => {

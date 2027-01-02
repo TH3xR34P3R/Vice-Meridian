@@ -371,7 +371,7 @@ fn bound_to() -> Option<usize> {
     placement().bound
 }
 
-pub(crate) fn physical_fast_cores() -> usize {
+pub fn physical_fast_cores() -> usize {
     physical_or_estimate(placement().physical, effective_frame_threads())
 }
 
@@ -700,6 +700,12 @@ fn schedule_video_worker(entry: usize) -> Option<ProAudio> {
 // is released on this same thread when the movie closes.
 pub fn with_video_producer(run:impl FnOnce()) {
     title_thread();
+    // Only the dedicated decoder can opt into the spare background pool.
+    // Leave the time-critical consumer and audio thread on their existing CPUs.
+    if std::env::var("MERIDIAN_VIDEO_BACKGROUND").as_deref() == Ok("1")
+        && background_ecores_count() >= 2 {
+        bind_background_ecores(true);
+    }
     let _guard = if std::env::var("MERIDIAN_VIDEO_WORKERS").as_deref()==Ok("0") ||
         std::env::var("MERIDIAN_VIDEO_PRODUCER_QOS").as_deref()==Ok("0") {
         None

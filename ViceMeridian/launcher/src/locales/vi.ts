@@ -1,5 +1,6 @@
 // Bản dịch tiếng Việt của @anlegame cho trình khởi chạy VODKA.
 export default {
+  "Show shader and pipeline preparation progress and estimated time remaining.": "Hiển thị tiến độ chuẩn bị shader và pipeline cùng thời gian còn lại dự kiến.",
   "Simple": "Đơn giản",
   "Settings menu key": "Phím mở menu cài đặt",
   "First-person key": "Phím góc nhìn thứ nhất",

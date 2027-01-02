@@ -38,7 +38,11 @@ mod hostmem;
 mod poolheap;
 mod meridian;
 mod driver_threads;
+pub mod city_work;
+mod route_pressure;
 mod heap_parallel;
+mod frame_work;
+mod loading_room;
 
 pub(crate) fn wide_batches() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();

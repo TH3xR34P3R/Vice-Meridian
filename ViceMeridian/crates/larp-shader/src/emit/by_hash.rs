@@ -165,6 +165,30 @@ fn wide_tile_rules(len: usize, fnv: u64) -> impl Iterator<Item = &'static Code> 
         .filter(move |r| r.len == len && r.fnv == fnv)
 }
 
+// Clancy 11a2ac68: compensate for missing conservative coverage on RDNA3.
+// Adjust both current and previous projected widths so motion vectors agree.
+const fn coverage(at: usize, words: &'static [u32]) -> Code {
+    Code { len: 2880, fnv: 0x1ad5_558d_f03f_1eee, from: at, to: at + 8, words, every_host: true }
+}
+
+const STRAIGHT_WIRES: &[Code] = &[
+    coverage(0x52c, &[0x062c_3ef2, 0x1e2c_2cf4]),
+    coverage(0x6f8, &[0x063e_24f2, 0x1e3e_3ef4]),
+];
+
+fn wire_rules(len: usize, fnv: u64, enabled: bool) -> impl Iterator<Item = &'static Code> {
+    STRAIGHT_WIRES.iter().filter(move |r| enabled && len == r.len && fnv == r.fnv)
+}
+
+#[test]
+fn wire_coverage_is_exact_and_paired() {
+    let key = STRAIGHT_WIRES[0].fnv;
+    assert_eq!(wire_rules(2880, key, true).count(), 2);
+    assert_eq!(wire_rules(2880, key, false).count(), 0);
+    assert_eq!(wire_rules(2876, key, true).count(), 0);
+    assert_eq!(wire_rules(2880, key ^ 1, true).count(), 0);
+}
+
 const S_NOP: u32 = 0xBF80_0000;
 
 /// The rules for a program's GFX10 code as stored, on this host, in the table's
@@ -177,6 +201,7 @@ fn code_rules_for(len: usize, fnv: u64) -> impl Iterator<Item = &'static Code> {
     code_rules_with(len, fnv, sun_tile_pack)
         .chain(water_tap_rules(len, fnv, water_taps_enabled))
         .chain(wide_tile_rules(len, fnv))
+        .chain(wire_rules(len, fnv, len == 2880 && super::translator_facts().rdna3))
 }
 
 fn code_rules_with(

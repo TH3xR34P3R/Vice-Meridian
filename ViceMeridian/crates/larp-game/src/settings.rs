@@ -140,6 +140,7 @@ pub enum Target {
     /// (`larp_gpu::overlay::advisor::Mode`): 0 off, 1 auto (problems only,
     /// default), 2 always.
     PerfAlerts,
+    ShaderProgress,
     PerfOverlay,
     /// How strong one of the pad's sticks is (`larp_hle` `gameinput::sticks`).
     StickSensitivity(Stick),
@@ -231,6 +232,7 @@ impl Target {
             Target::RainFix => Some("launcher"),
             Target::PanelKey(default) => Some(default),
             Target::PerfAlerts => Some("auto"),
+            Target::ShaderProgress => Some("on"),
             Target::PerfOverlay => Some("off"),
             Target::ColorFilter => Some("0%"),
             Target::StickCurve(_) => Some("linear"),
@@ -286,6 +288,7 @@ impl Target {
             | Target::RainFix
             | Target::PanelKey(_)
             | Target::PerfAlerts
+            | Target::ShaderProgress
             | Target::PerfOverlay
             | Target::StickSensitivity(_)
             | Target::StickCurve(_)
@@ -701,7 +704,7 @@ impl Setting {
     /// this PC's own, and older launchers refuse a profile with a key they do
     /// not know.
     pub const fn in_profiles(&self) -> bool {
-        !matches!(self.page, Page::Controller)
+        !matches!(self.page, Page::Controller) && !matches!(self.target, Target::ShaderProgress)
     }
 
     /// Whether the option is given at the launch alone, by its environment
@@ -1608,6 +1611,16 @@ pub const SETTINGS: &[Setting] = &[
         about: "Auto warns only when VRAM, memory or shader compiling hurts FPS (F11 hides it). Always shows what limits FPS at the top. Off: none.",
         target: Target::PerfAlerts,
         choices: PERF_ALERTS,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "shader_progress",
+        page: Page::Picture,
+        label: "Shader progress bar",
+        about: "Show shader and pipeline preparation progress and estimated time remaining.",
+        target: Target::ShaderProgress,
+        choices: &[c("off", 0.0), c("on", 1.0)],
         when: When::Now,
         env: None,
     },

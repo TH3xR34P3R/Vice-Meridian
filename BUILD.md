@@ -1,4 +1,4 @@
-# Building Vice Meridian R1.48
+# Building Vice Meridian R1.58
 
 This export requires an existing offline Windows build environment. It does not download or install dependencies. Use a disposable checkout because the launcher build updates its expected core hash.
 
@@ -11,7 +11,7 @@ This export requires an existing offline Windows build environment. It does not 
 .\Rebuild-Meridian.ps1
 ```
 
-The script builds the core first and embeds its digest into the launcher. Pair the resulting ViceMeridianCore.exe with larp-launcher.exe renamed to Vice Meridian.exe in a separate compatible test installation. Preserve your previous pair. Use the shader-replace folder from the matching R1.48 Full or Update ZIP. The Agility runtime, SDL3, optional components and game files are separate prerequisites.
+The script builds the core first and embeds its digest into the launcher. Pair the resulting ViceMeridianCore.exe with larp-launcher.exe renamed to Vice Meridian.exe in a separate compatible test installation. Preserve your previous pair. Use the shader-replace folder from the matching R1.58 Full or Update ZIP. The Agility runtime, SDL3, optional components and game files are separate prerequisites.
 
 For a gameplay check, verify the launcher accepts the core and test the same city route after shader preparation. Record base frame times, slow frames over 100 ms, traffic and any focus changes. Check loading screens and road texture streaming visually.
 
@@ -24,12 +24,12 @@ The release launcher looks for the installed shader-replace folder. Only develop
 Run these commands from the source root in PowerShell 7. Replace the tag in the example for a new release. The version setter updates the two Cargo manifests and locks, Tauri configuration, frontend package, Health label and rebuild default. Review the changes before committing.
 
 ```powershell
-$tag = 'R1.48'
+$tag = 'R1.58'
 .\Set-MeridianVersion.ps1 -Tag $tag
 .\Rebuild-Meridian.ps1 -Tag $tag
 ```
 
-R1.48 maps to product version 1.48.0 and fixed Windows file version 1.48.0.0. Health derives the release label from the package version. Only an explicit internal build ID containing `-test-` adds the test suffix. The SDK resource compiler (rc.exe) adds the core resource before the launcher embeds its SHA-256. Tauri supplies the launcher resource. The rebuild fails if the version fields, product, descriptions or pairing differ from the release.
+R1.58 maps to product version 1.58.0 and fixed Windows file version 1.58.0.0. Health derives the release label from the package version. Only an explicit internal build ID containing `-test-` adds the test suffix. The SDK resource compiler (rc.exe) adds the core resource before the launcher embeds its SHA-256. Tauri supplies the launcher resource. The rebuild fails if the version fields, product, descriptions or pairing differ from the release.
 
 Before uploading, check the actual packaged files. Set $pair and $dist to the folders containing the renamed executables and ZIPs.
 
@@ -37,7 +37,7 @@ Before uploading, check the actual packaged files. Set $pair and $dist to the fo
 .\Test-MeridianRelease.ps1 -Tag $tag -Launcher "$pair\Vice Meridian.exe" -Core "$pair\ViceMeridianCore.exe" -Archive @("$dist\Vice-Meridian-$tag-full.zip","$dist\Vice-Meridian-$tag-update.zip")
 ```
 
-Use the attached Vice-Meridian-R1.48-source.zip and SHA256SUMS.txt for the Sunset correction. The automatically generated tag archives contain the original R1.48 snapshot.
+The source ZIP corresponds to the R1.58 tag. Verify the downloaded archives against SHA256SUMS.txt.
 
 ## Local tests and GitHub drafts
 

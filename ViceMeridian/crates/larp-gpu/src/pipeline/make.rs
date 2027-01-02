@@ -2469,8 +2469,13 @@ fn finished() {
     }
 }
 
-/// `LARP_HIDE_PIPELINE_BANNER` hides progress without changing the startup hold or workers.
+static BANNER_OVERRIDE: AtomicU8 = AtomicU8::new(0);
+pub fn show_shader_progress(shown: bool) {
+    BANNER_OVERRIDE.store(if shown { 1 } else { 2 }, Ordering::Relaxed);
+}
+/// The launcher provides the initial choice until F10 settings are applied.
 fn hide_pipeline_banner() -> bool {
+    match BANNER_OVERRIDE.load(Ordering::Relaxed) { 1 => return false, 2 => return true, _ => {} }
     static HIDE: OnceLock<bool> = OnceLock::new();
     *HIDE.get_or_init(|| {
         std::env::var("LARP_HIDE_PIPELINE_BANNER").ok().is_some_and(|v| {
@@ -2709,7 +2714,6 @@ impl SteadyActivity {
 /// the batch since the queue was last empty, and that ends the hold.
 fn progress(baseline: ProgressCounts) {
     let banner = std::env::var("LARP_PIPELINE_BANNER").unwrap_or_default().trim().to_ascii_lowercase();
-    let hide_banner = hide_pipeline_banner();
     let spawned = std::thread::Builder::new().name("larp-pipelines-progress".into()).spawn(move || {
         // What was finished when the batch began, and since when the queue is empty.
         let mut batch_from = FINISHED.load(Ordering::Relaxed);
@@ -2719,7 +2723,7 @@ fn progress(baseline: ProgressCounts) {
         let mut window = ProgressWindow::new(baseline);
         let mut stall = StallWatch::default();
         let mut cache_check = CacheCheck::default();
-        let quiet = hide_banner || matches!(banner.as_str(), "off" | "0");
+
         let trace_activity = std::env::var_os("LARP_PSO_ACTIVITY").is_some_and(|v| v == "1");
         let mut last_activity = None;
         loop {
@@ -2733,6 +2737,8 @@ fn progress(baseline: ProgressCounts) {
             let text = window.tick(counts, waiting, of, LISTING.load(Ordering::Acquire));
             let hold = HOLD.load(Ordering::Relaxed);
             // Before the queue's line, which it takes the place of.
+            let hide_banner = hide_pipeline_banner();
+            let quiet = hide_banner || matches!(banner.as_str(), "off" | "0");
             let checking = !quiet && WARMING_CACHE.load(Ordering::Relaxed) && drivercache::adaptive();
             let cache_line = cache_check.tick(checking, Instant::now());
             match cache_line {
@@ -2767,10 +2773,10 @@ fn progress(baseline: ProgressCounts) {
             let stalled = samples.iter().any(|&(t, n)| n == finished && now.duration_since(t).as_secs() >= 5);
             let rate = samples.front().map_or(0, |&(t, n)| {
                 let ms = now.duration_since(t).as_millis() as u64;
-                if stalled || ms < 3000 || finished - n < 2 { 0 }
-                else { (finished - n).saturating_mul(10000) / ms }
+                crate::city_work::startup_rate(ms, finished.saturating_sub(n), stalled)
             });
-            larp_overlay::perf::set_pipeline_rate(rate);
+            let provisional = samples.front().is_some_and(|&(t, _)| now.duration_since(t).as_secs() < 3);
+            larp_overlay::perf::set_pipeline_estimate(rate, provisional);
             // Report once per stall, even with the banner hidden.
             stall.check(waiting, finished, Instant::now(), || report_stall(waiting, finished));
             if waiting == 0 {
@@ -4373,6 +4379,7 @@ fn spawn_worker(
 fn worker_makes(p: &Pending, asked: Instant, make: impl FnOnce(&Pending)) {
     let began = Instant::now();
     BUSY.fetch_add(1, Ordering::Relaxed);
+    crate::route_pressure::pipeline(true, began.saturating_duration_since(asked).as_micros() as u64);
     p.make_with(make);
     BUSY.fetch_sub(1, Ordering::Relaxed);
     let ns = |d: Duration| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX);

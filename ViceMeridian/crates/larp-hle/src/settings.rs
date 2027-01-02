@@ -28,7 +28,7 @@
 
 mod file;
 mod menu;
-pub(crate) use menu::cycle_overlay;
+pub(crate) use menu::{cycle_overlay, toggle_shader_progress};
 mod panels;
 
 use std::path::{Path, PathBuf};
@@ -445,7 +445,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         | Target::StickSensitivity(_)
         | Target::StickCurve(_)
         | Target::Controller(_)
-        | Target::PerfAlerts => None,
+        | Target::ShaderProgress | Target::PerfAlerts => None,
         Target::DrawScale => parse_scale_env(&text, 0.20, 1.50),
         Target::CrowdDensity | Target::TrafficDensity => parse_scale_env(&text, 0.0, 1.50),
         Target::PerfOverlay => larp_gpu::overlay::perf::Size::from_env(&text).map(|s| s as u32 as f64),
@@ -569,6 +569,7 @@ fn ours(def: &Setting, value: Option<f64>) {
             perf::set_size(Size::of(value.unwrap_or_default() as u32));
         }
         Target::Controller(option) => crate::modules::gameinput::options::set(option, value.map(|v| v as f32)),
+        Target::ShaderProgress => larp_gpu::pipeline::show_shader_progress(value != Some(0.0)),
         Target::PerfAlerts => {
             use larp_gpu::overlay::advisor;
             advisor::set_mode(advisor::Mode::from_setting(value));
@@ -618,6 +619,7 @@ fn ours_status(def: &Setting) -> String {
         Target::Hdr | Target::HdrPaperWhite => larp_gpu::hdr::status(),
         Target::CrowdDensity => crate::population::crowd_status(),
         Target::TrafficDensity => crate::population::traffic_status(),
+        Target::ShaderProgress => String::new(),
         Target::PerfAlerts => larp_gpu::overlay::advisor::status(),
         Target::ColorFilter => larp_gpu::color_filter::status(),
         Target::Controller(ControllerOption::TriggerStrength) => match crate::modules::gameinput::trigger_strength_default() {
@@ -1153,7 +1155,7 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::StickSensitivity(_)
             | Target::StickCurve(_)
             | Target::Controller(_)
-            | Target::PerfAlerts => None,
+            | Target::ShaderProgress | Target::PerfAlerts => None,
         }
     }
 }
@@ -1216,7 +1218,7 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::StickSensitivity(_)
             | Target::StickCurve(_)
             | Target::Controller(_)
-            | Target::PerfAlerts => {}
+            | Target::ShaderProgress | Target::PerfAlerts => {}
         }
     }
 }

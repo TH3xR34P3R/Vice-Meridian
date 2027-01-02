@@ -489,11 +489,14 @@ pub(crate) fn overlap(
     let extra = tail_helper(slots.len(), adaptive());
     static EARLY: OnceLock<bool> = OnceLock::new();
     let early = *EARLY.get_or_init(|| std::env::var("LARP_VM_EARLY_PUBLISH").as_deref() != Ok("0"));
+    // Keep the R1.52 split, including its early publication on very large heaps.
     let mid = publish_split(slots.len(), extra.is_some(), early);
-    let tail: Vec<_> = slots[mid..]
-        .iter()
-        .map(|&i| Some((i, heap.handle(i)?)))
-        .collect::<Option<_>>()?;
+    // Reserve once while the pass owns the gate. Missing handles still
+    // abandon the overlap before any work is dispatched.
+    let mut tail = Vec::with_capacity(slots.len() - mid);
+    for &i in &slots[mid..] {
+        tail.push((i, heap.handle(i)?));
+    }
     static STREAM: OnceLock<bool> = OnceLock::new();
     let stream = tail.len() >= CHUNK * 2
         && *STREAM.get_or_init(|| std::env::var("LARP_VM_ORDERED_CHUNKS").as_deref() == Ok("1"));

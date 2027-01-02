@@ -493,6 +493,7 @@ fn trim_upload(empty: usize, since: Option<u64>, now: u64, limit: usize, newest:
 /// memory a heap is released here, after unlocking the table.
 pub(crate) fn second() {
     let headroom = crate::pipeline::avail_memory_headroom();
+    let reserve = crate::loading_room::tick(headroom);
     let ram = ram_pressure(low_ram(), headroom);
     LOW_RAM.store(ram, Ordering::Relaxed);
     // The order in which memory goes back is `crate::ram`'s. Storage's cache
@@ -507,12 +508,13 @@ pub(crate) fn second() {
     }
     let video = crate::host::host().and_then(|h| h.video_memory());
     let limit = upload_spares(give, headroom, video, UPLOAD_SPARES.load(Ordering::Relaxed));
+    let limit = if reserve { limit.min(1) } else { limit };
     UPLOAD_SPARES.store(limit, Ordering::Relaxed);
     CARD_SHORT.store(card_short(video), Ordering::Relaxed);
     crate::detile_gpu::trim_idle();
     let pressure = limit < UPLOAD_LIMIT;
     if pressure || crate::perf_flags::upload_heap_retain() {
-        trim_upload_spares(ram, limit);
+        trim_upload_spares(ram || reserve, limit);
     }
     offer_refused(limit);
     // After the uploads, which are the larger and are wanted back first.

@@ -4233,6 +4233,9 @@ impl Batch {
         let mut inline_lists = 0usize;
         let mut waits = 0usize;
         let mut tail_boosts = 0usize;
+        // Recheck stealable work sooner after repeated translation stalls.
+        // Keep the original timeout after two retries to avoid polling.
+        let mut early_retries = if crate::city_work::contended() { 2u8 } else { 0 };
         let incomplete = pending.len();
         if !pending.is_empty() || !placed.waits.is_empty() {
             let _noted = crate::stall::doing(crate::stall::Doing::ListsLeft, incomplete as u64);
@@ -4358,7 +4361,11 @@ impl Batch {
                 if !target.done() && !(gap.is_some() && target.cut.load(Acquire)) {
                     let candidate = tail_boost().map(|tail| (tail, target.owner.load(Acquire)));
                     let start = (threshold != 0).then(std::time::Instant::now);
-                    let notified = target.wait_for_change(inner, true, std::time::Duration::from_millis(5));
+                    // Revisit the queue early only when a second list can actually
+                    // be stolen. A single owner retains the normal donation interval.
+                    let retry_ms = if early_retries > 0 && steal && pending.len() > 1 { 2 } else { 5 };
+                    early_retries = early_retries.saturating_sub(1);
+                    let notified = target.wait_for_change(inner, true, std::time::Duration::from_millis(retry_ms));
                     if let Some(start) = start {
                         sleep_us += start.elapsed().as_micros() as u64;
                         waits += 1;
@@ -4398,6 +4405,7 @@ impl Batch {
         // (Its recordings stay its own until it is dropped, which whoever
         // submits does once the queue has taken these lists: [`Placing`].)
         let total_us = (thin_t0.elapsed().as_micros() as u64).saturating_sub(send_us);
+        crate::city_work::translated(total_us);
         crate::host::note_hitch_us(crate::host::HITCH_THIN_WAIT, total_us);
         if threshold != 0 && total_us >= threshold {
             tracing::info!(
@@ -4439,14 +4447,21 @@ const TABLES: usize = 128;
 /// time and waits for no other, so a rewrite may take them in any order.
 #[repr(align(64))]
 struct Shard(std::sync::RwLock<()>);
-const SHARDS: usize = MOST_THREADS + 1;
+// Spread submitters over two independent reader lanes. Writers still
+// lock every active lane in order, including both fallback lanes.
+const SHARDS: usize = MOST_THREADS + 2;
+fn submit_lane() -> usize {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    thread_local! { static ID: usize = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) & 1; }
+    ID.with(|id| lanes() - 2 + *id)
+}
 static LOCKS: [[Shard; SHARDS]; TABLES] = [const { [const { Shard(std::sync::RwLock::new(())) }; SHARDS] }; TABLES];
 
 /// The locks a table has in use: one for each translating thread and one for
 /// the others.
 fn lanes() -> usize {
     static LANES: OnceLock<usize> = OnceLock::new();
-    *LANES.get_or_init(|| threads().min(MOST_THREADS) + 1)
+    *LANES.get_or_init(|| threads().min(MOST_THREADS) + 2)
 }
 
 thread_local! {
@@ -4565,7 +4580,8 @@ pub(crate) fn reading(i: u32) -> Option<std::sync::RwLockReadGuard<'static, ()>>
     if !on() {
         return None;
     }
-    let lane = SHARD.get().min(lanes() - 1);
+    let worker = SHARD.get();
+    let lane = if worker < lanes() - 2 { worker } else { submit_lane() };
     Some(LOCKS[i as usize % TABLES][lane].0.read().unwrap_or_else(|e| e.into_inner()))
 }
 
@@ -5348,6 +5364,8 @@ fn translate_run<'a>(
         }
         if matches!(op, plain_op::DISPATCH_MESH | plain_op::DISPATCH_MESH_X)
             && mesh_batch_enabled() && let Some(x) = direct_mesh_x(op, w)
+            && (*calls + 1) % 64 != 0
+            && commands.peek().is_some_and(|&(next, words)| direct_mesh_x(next, words).is_some())
         {
             let mut groups = [0; MESH_RUN];
             groups[0] = x;

@@ -3209,6 +3209,30 @@ fn fast_pop_enabled() -> bool {
         })
 }
 
+fn inherit_lighting() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| default_on(std::env::var("LARP_LIGHTING_INHERIT_PRIORITY").ok().as_deref()))
+}
+
+// Only transient wave weights change. Zero denotes an ineligible job.
+fn inherit_wave(tasks: &mut [(usize, u32)], phases: &[usize], producer: usize, waits: impl Fn(usize) -> bool) {
+    let mut slot = None;
+    let mut demand = 0;
+    for (i, (&(_, weight), &phase)) in tasks.iter().zip(phases).enumerate() {
+        if weight == 0 {
+            continue;
+        }
+        if phase == producer {
+            slot = Some(i);
+        } else if waits(phase) {
+            demand = demand.max(weight);
+        }
+    }
+    if let Some(i) = slot {
+        tasks[i].1 = tasks[i].1.max(demand);
+    }
+}
+
 fn a2_first_enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
     *ENABLED.get_or_init(|| std::env::var("LARP_SUBRENDER_A2_FIRST").as_deref() == Ok("1"))
@@ -3227,15 +3251,38 @@ struct LightingOrder {
 
 impl LightingOrder {
     fn current(split_3way: bool, split_4way: bool) -> Option<Self> {
-        Self::while_queued(
-            split_3way,
-            split_4way,
-            LIGHT_IN_FLIGHT.load(Ordering::Acquire) & LIGHT_PART_A2 != 0,
-            LIGHT_SRC_PHASE.load(Ordering::Acquire),
-            a2_first_enabled(),
-            lighting_a1_sync_enabled(),
-            lighting_3way_sync(),
-        )
+        if !split_3way && !SPLIT_ACTIVE_THIS_FRAME.load(Ordering::Acquire) {
+            return None;
+        }
+        let source = LIGHT_SRC_PHASE.load(Ordering::Acquire);
+        let sync = lighting_3way_sync();
+        let legacy = || Self::while_queued(
+            split_3way, split_4way, LIGHT_IN_FLIGHT.load(Ordering::Acquire) & LIGHT_PART_A2 != 0,
+            source, a2_first_enabled(), lighting_a1_sync_enabled(), sync,
+        );
+        if !inherit_lighting() {
+            return legacy();
+        }
+        let past46 = PAST_46_FAST.load(Ordering::Acquire);
+        let b = !past46 && a2_first_enabled();
+        if !split_3way {
+            return (b && source != 0).then_some(Self { producer: source, a1: None, before_b: true, before_c: false });
+        }
+        let c = match sync {
+            ThreeWaySync::None => false,
+            ThreeWaySync::Past46 => !past46,
+            ThreeWaySync::Past47 => !PAST_47_FAST.load(Ordering::Acquire),
+            ThreeWaySync::Full => !PART_A_DONE_FAST.load(Ordering::Acquire),
+        };
+        let a1 = (split_4way && source != 0 && lighting_a1_sync_enabled()
+            && !PART_A1_DONE_FAST.load(Ordering::Acquire)).then_some(source);
+        let producer = if split_4way { PART_A2_PHASE.addr() } else { source };
+        let queued = if split_4way {
+            LIGHT_IN_FLIGHT.load(Ordering::Acquire) & LIGHT_PART_A2 != 0
+        } else {
+            source != 0
+        };
+        (a1.is_some() || (queued && (b || c))).then_some(Self { producer, a1, before_b: b, before_c: c })
     }
 
     /// The order for as long as a part it places can still be queued.
@@ -3960,6 +4007,9 @@ extern "system" fn lpt_lock_and_wake(mutex: usize) -> usize {
                     };
                     tasks[j] = (ptr, weight);
                 }
+                if use_ema && let Some(active) = order.as_ref() && inherit_lighting() {
+                    inherit_wave(&mut tasks[..count], &phases[..count], active.producer, |p| active.is_consumer(p));
+                }
                 static DEP_LOG_N: AtomicU64 = AtomicU64::new(0);
                 if dep_total > 0 {
                     let n = DEP_LOG_N.fetch_add(1, Ordering::Relaxed) + 1;
@@ -4111,7 +4161,7 @@ extern "system" fn lpt_worker_lock_and_pick(mutex: usize) -> usize {
         };
         // The head's weight only matters when it is ready. A cached bound
         // covers the tail, including tasks that may become ready later.
-        let (head_ready, _, head_w) = lpt_eval_phase(head_phase, base, use_ema, false, allow_dep);
+        let (head_ready, _, mut head_w) = lpt_eval_phase(head_phase, base, use_ema, false, allow_dep);
         if let Some((revision, stamp)) = cache
             && head_ready
             && let Some(bound) = segment_prefix_bound(SEGMENT_BOUND.load(Ordering::Relaxed), stamp, slot0)
@@ -4125,6 +4175,7 @@ extern "system" fn lpt_worker_lock_and_pick(mutex: usize) -> usize {
         let mut best_w = 0u32;
         let mut bound = 0u32;
         let mut segment_end = (slot0 + count) & 127;
+        let head_produces = head_ready && use_ema && order.as_ref().is_some_and(|o| o.producer == head_phase) && inherit_lighting();
         let mut producer_j = None;
         let mut a1_j = None;
         let mut best_phase = 0;
@@ -4138,6 +4189,9 @@ extern "system" fn lpt_worker_lock_and_pick(mutex: usize) -> usize {
             let (_, hoistable, w) = lpt_eval_phase(phase, base, use_ema, cache.is_some(), allow_dep);
             bound = bound.max(w);
             if hoistable {
+                if head_produces && order.as_ref().is_some_and(|o| o.is_consumer(phase)) {
+                    head_w = head_w.max(w);
+                }
                 if order.as_ref().is_some_and(|order| phase == order.producer) {
                     producer_j = Some(j);
                 }
@@ -6784,7 +6838,21 @@ fn asked(most: usize) -> Option<usize> {
     let logical = larp_hle::modules::placement::effective_frame_threads();
     let explicit = std::env::var("LARP_SUBRENDER_WORKERS").ok();
     let limited = std::env::var("LARP_RECORDING_CAP").as_deref() == Ok("1");
-    recording_workers(explicit.as_deref(), most, logical, limited)
+    let previous = recording_workers(explicit.as_deref(), most, logical, limited);
+    if explicit.is_some() || !limited {
+        return previous;
+    }
+    previous.map(|n| topology_workers(n, most, logical, larp_hle::modules::placement::physical_fast_cores()))
+}
+
+// Reserve two physical cores for simulation and submission. Keep the six-worker
+// minimum for async compute and retain Polka's limit on small SMT pools.
+fn topology_workers(previous: usize, most: usize, logical: usize, physical: usize) -> usize {
+    if physical == 0 || physical > logical || most < 6 {
+        return previous;
+    }
+    physical.saturating_sub(2).clamp(6, most.min(8))
+
 }
 
 // Polka 18f2cd5c: keep six recording threads through 16 logical
@@ -6971,4 +7039,40 @@ fn place(s: &'static Subrender, base: usize, tls: u32, threads: usize) -> Result
     patch("async compute's switch", s.async_compute.rva, s.async_compute.old, &with_last(&s.async_compute, &[0]))?;
     patch("the count", s.count.rva, s.count.old, &with_last(&s.count, &(threads as u32).to_le_bytes()))?;
     Ok(s.replay.len())
+}
+
+#[cfg(test)]
+mod inheritance_tests {
+    use super::inherit_wave;
+
+    #[test]
+    fn only_pending_consumers_lend_weight() {
+        let mut tasks = [(11, 500), (12, 9000), (13, 4500), (14, 8000)];
+        inherit_wave(&mut tasks, &[1, 2, 3, 4], 1, |p| p == 3 || p == 4);
+        assert_eq!(tasks, [(11, 8000), (12, 9000), (13, 4500), (14, 8000)]);
+    }
+
+    #[test]
+    fn preserves_blocked_absent_and_heavier_producers() {
+        for (producer, weight) in [(1, 0), (9, 20), (1, 9000)] {
+            let mut tasks = [(11, weight), (12, 4500)];
+            inherit_wave(&mut tasks, &[1, 2], producer, |p| p == 2);
+            assert_eq!(tasks, [(11, weight), (12, 4500)]);
+        }
+    }
+
+    #[test]
+    fn released_or_blocked_consumers_do_not_boost() {
+        let mut tasks = [(11, 300), (12, 0), (13, 8000)];
+        inherit_wave(&mut tasks, &[1, 2, 3], 1, |p| p == 2);
+        assert_eq!(tasks[0], (11, 300));
+    }
+}
+
+#[test]
+fn recording_topology_limits() {
+    for (logical, physical, expected) in [(12,6,6),(16,8,6),(18,9,7),(12,12,8),(12,0,6),(12,13,6)] {
+        assert_eq!(topology_workers(6, 8, logical, physical), expected);
+    }
+    assert_eq!(topology_workers(6, 7, 20, 10), 7);
 }

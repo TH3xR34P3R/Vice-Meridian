@@ -198,6 +198,7 @@ pub(crate) struct HostPolicy {
     /// own priority. LARP_RESIDENCY_ALIAS_POOL overrides both paths.
     pub committed_target_priority: bool,
     pub drop_unbuilt_rt: bool,
+    pub force_drop_all_direct: bool,
     pub keep_blas_compaction: bool,
     pub full_tlas_builds: bool,
     pub compact_prebuilt_rt: bool,
@@ -239,6 +240,7 @@ impl HostPolicy {
             (None, "n/a")
         };
         let setting = |key: &str| read(key).ok();
+        let unbuilt = setting("LARP_DROP_UNBUILT_RT");
         // Native AMD remains opt-in. Pool layout also checks both hardware tiers.
         let tiled_alias_allowed = match setting("LARP_ALIAS_TILED").as_deref().map(str::trim) {
             Some("0") => false,
@@ -291,7 +293,8 @@ impl HostPolicy {
                 Some(_) => true,
                 None => !nvidia_wine,
             },
-            drop_unbuilt_rt: drop_unbuilt_for(amd, setting("LARP_DROP_UNBUILT_RT").as_deref()),
+            drop_unbuilt_rt: drop_unbuilt_for(amd, unbuilt.as_deref()),
+            force_drop_all_direct: drop_unbuilt_for(false, unbuilt.as_deref()),
             keep_blas_compaction: amd,
             full_tlas_builds: match setting("LARP_RT_FULL_TLAS").as_deref().map(str::trim) {
                 Some("0") => false,

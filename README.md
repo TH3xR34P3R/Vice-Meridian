@@ -1,27 +1,35 @@
 # Vice Meridian
 
-**R1.48 Sunset · Windows x64 (x86-64-v3) · VODKA 0.9.2 lineage · Classic D3D12 renderer**
+**R1.58 Sunset · Windows x64 (x86-64-v3) · VODKA 0.9.2 lineage · Classic D3D12 renderer**
 
 Vice Meridian is a personal Windows fork built around long gameplay sessions and high-speed driving into Vice City. The main goals are consistent frame delivery, timely road texture loading and compatibility with existing saves, ReShade and frame generation.
 
-[Screenshots](#screenshots) · [Release history](#release-history) · [Upstream credits](#upstream-credits) · [R1.48 settings](#r148-settings) · [Drive results](#drive-results) · [Build instructions](BUILD.md)
+[Screenshots](#screenshots) · [Release history](#release-history) · [Upstream credits](#upstream-credits) · [R1.58 settings](#r158-settings) · [Performance testing](#performance-testing) · [Build instructions](BUILD.md)
 
 > [!WARNING]
 > **Hurricane mission** — Before starting this mission, turn off **Settings → Game → Fixes → Dynamic Weather Fix** and restart the game. Leaving it enabled can block progression. You can turn it back on afterwards. Rain Fix is independent and can stay on.
 
 Select the untouched **Natural Realism - Quality MFG** preset to apply GPU-specific settings. On Radeon and Intel GPUs, Auto upscaling uses FSR when available and falls back to the game upscaler otherwise. The preset requests FSR 2× frame generation and disables Ray Reconstruction, Reflex and the MFG Unlocker. Install AMD FidelityFX under **System → Runtimes** for FSR. NVIDIA and unidentified GPUs retain the existing preset. Active profiles, edited presets, display selection and graphics quality settings are preserved during the update.
 
-## R1.48 downloads
+## R1.58 downloads
 
 **Sunset** is the default for fresh installations and the F9 and F10 overlays. Existing themes and custom colours are preserved. To switch an existing installation, open **Settings → Launcher → Theme**, choose **Sunset** and restart the game.
 
-[Full ZIP](https://github.com/TH3xR34P3R/Vice-Meridian/releases/download/R1.48/Vice-Meridian-R1.48-full.zip) · [Update ZIP](https://github.com/TH3xR34P3R/Vice-Meridian/releases/download/R1.48/Vice-Meridian-R1.48-update.zip) · [Source and SHA-256 checksums](https://github.com/TH3xR34P3R/Vice-Meridian/releases/tag/R1.48)
+[Full ZIP](https://github.com/TH3xR34P3R/Vice-Meridian/releases/download/R1.58/Vice-Meridian-R1.58-full.zip) · [Update ZIP](https://github.com/TH3xR34P3R/Vice-Meridian/releases/download/R1.58/Vice-Meridian-R1.58-update.zip) · [Source and SHA-256 checksums](https://github.com/TH3xR34P3R/Vice-Meridian/releases/tag/R1.58)
 
-R1.48 reduces the work involved in submitting graphics commands and reclaims idle ray-tracing buffers as VRAM fills. It preserves the R1.47 playback improvements and the existing graphics defaults. The city performance changes have not yet been measured on a matched route.
+**New in R1.58** · Press **Shift+F9** to hide or show shader preparation progress and its ETA. **F9** still cycles performance views. You can also change **F10 → Display → Overlays → Shader progress bar**. Hiding the bar leaves preparation running.
 
-Windows **Properties → Details** shows **File version 1.48.0.0** and **Product version 1.48.0** for both executables. The launcher description is **Vice Meridian** and the core description is **Vice Meridian Core**.
+### Changes since R1.48
 
-After installing, open **System → Health** and look for **Build · R1.48**. The launcher checks the selected core against its embedded SHA-256. If the badge says **Previous** or **Unknown**, check **System → Runtimes → Core folder** and restore both executables from the same ZIP.
+- **City driving.** The renderer adjusts worker scheduling using base frame times and GPU activity. Independent texture uploads can proceed while another address is waiting. Confirmed requests get priority over speculative texture creation.
+- **Slowdown recovery.** After slow frames, the script clock spreads small corrections across subsequent frames. It limits catch-up without increasing the simulation cap or lowering traffic, pedestrian density, or graphics quality.
+- **Rendering and compatibility.** This release includes RDNA3 cable rendering changes and targeted fixes for wheel contact, missing parts, road junctions and shop lighting. The AMD and Intel issue trials remain disabled by default.
+- **Shader preparation.** The initial ETA uses completed pipelines. A tilde indicates an early estimate. The launcher and F10 share the visibility setting.
+- **Diagnostics.** Route tracing distinguishes storage reads, decompression, pending GPU readbacks, and pipeline queue and creation times. These measurements help investigate stalls. Road texture delays, slowdowns and uneven video playback can still occur.
+
+Windows **Properties → Details** shows **File version 1.58.0.0** and **Product version 1.58.0** for both executables. The launcher description is **Vice Meridian** and the core description is **Vice Meridian Core**.
+
+After installing, open **System → Health** and look for **Build · R1.58**. The launcher checks the selected core against its embedded SHA-256. If the badge says **Previous** or **Unknown**, check **System → Runtimes → Core folder** and restore both executables from the same ZIP.
 
 ## Optional neural rendering
 
@@ -29,14 +37,14 @@ Follow the [ReShade and RenoDX installation guide](RESHADE.md) for the required 
 
 ## Screenshots
 
-[![R1.48 launcher settings, saves, mods, system tools and in-game overlays](docs/screenshots/vice-meridian-r148-sunset.jpg)](docs/screenshots/vice-meridian-r148-sunset.jpg)
+[![R1.58 launcher settings, saves, mods, system tools and in-game overlays](docs/screenshots/vice-meridian-r158-sunset.jpg)](docs/screenshots/vice-meridian-r158-sunset.jpg)
 
-Open the image at full size to read each panel. Panel 13 shows the F9 shader preparation view, including the ETA and hardware details. The F9 and F10 previews use sample data and do not represent a gameplay benchmark.
+Open the image at full size to read each panel. The gallery includes the launcher, the expanded F9 view and all eight F10 tabs. The overlay previews use sample data. They are not gameplay benchmarks.
 
 ## Using this build
 
-- **First installation** — Download [R1.48 Full](https://github.com/TH3xR34P3R/Vice-Meridian/releases/download/R1.48/Vice-Meridian-R1.48-full.zip) and extract the entire ZIP into an empty folder. Keep `shader-replace` beside `ViceMeridianCore.exe`. Select your game folder, then install or verify Agility and SDL3 under **System → Runtimes**.
-- **Updating an existing installation** — Close the game and launcher, back up your folder and any customised `Meridian-Performance.ini`, then extract [R1.48 Update](https://github.com/TH3xR34P3R/Vice-Meridian/releases/download/R1.48/Vice-Meridian-R1.48-update.zip) over it. Replace both executables together. Full and Update include the matching shader pack. Back up custom shaders before extraction. If you have an incompatible pack, move the old folder aside first. Clear any stale shader folder override under **Settings → Advanced → Overrides** to use the included pack. Check the core verification badge before playing.
+- **First installation** — Download [R1.58 Full](https://github.com/TH3xR34P3R/Vice-Meridian/releases/download/R1.58/Vice-Meridian-R1.58-full.zip) and extract the entire ZIP into an empty folder. Keep `shader-replace` beside `ViceMeridianCore.exe`. Select your game folder, then install or verify Agility and SDL3 under **System → Runtimes**.
+- **Updating an existing installation** — Close the game and launcher, back up your folder and any customised `Meridian-Performance.ini`, then extract [R1.58 Update](https://github.com/TH3xR34P3R/Vice-Meridian/releases/download/R1.58/Vice-Meridian-R1.58-update.zip) over it. Replace both executables together. Full and Update include the matching shader pack. Back up custom shaders before extraction. If you have an incompatible pack, move the old folder aside first. Clear any stale shader folder override under **Settings → Advanced → Overrides** to use the included pack. Check the core verification badge before playing.
 - **Building from Git** — Start with [BUILD.md](BUILD.md). This is a filtered source snapshot. The offline toolchain, VIrage build archive, runtime DLLs and game files must be supplied separately. For a local build, use the shader pack from the matching compiled ZIP. The update ZIP alone cannot provision a fresh installation.
 - **Managing updates** — The launcher and core use manual ZIP updates. Optional components have separate installation and repair controls.
 - **Save migration** — The launcher can import older save trees, including compatible VODKA saves. The [importer](ViceMeridian/launcher/src-tauri/src/save_import.rs) stages the incoming tree on the destination volume and rolls back if the final rename fails. Keep a separate backup.
@@ -78,16 +86,25 @@ The first Git commit here captures the R1.17 source. This history reconstructs t
 | **R1.35–R1.38** | Added script timing repairs, deferred pipeline preparation, extended hardware reporting and a bundled Natural Realism - Quality MFG profile that follows the display resolution by default. |
 | **R1.39–R1.47** | Improved frame handoff and thread priority restoration. Overlapping 30 FPS clips can prepare frames sooner and avoid automatic catch-up seeks during their first 30 frames. Some in-world TV clips may still pause. |
 | **R1.48** | Limited queue scans once every idle recorder has work, removed redundant resource queries during upload retirement and added gradual trimming of unused ray-tracing buffers near the VRAM reserve. |
+| **R1.49** | Reduced repeated descriptor work and added a cooldown for unused speculative buffer allocations. Improved reporting of long frames. |
+| **R1.50** | Added RDNA3 cable fixes and game-version checks for wheel contact, object, junction and lighting corrections. |
+| **R1.51** | Prioritised lighting jobs whose results are needed by other work in the same batch. |
+| **R1.52** | Revised recording worker limits, cache budgets and video worker placement options. Added Streamline wait diagnostics. |
+| **R1.53–R1.54** | Adjusted scheduling for CPU-limited frames, bounded script recovery, and refined the initial pipeline ETA and handling of unknown memory budgets. |
+| **R1.55** | Preserved upload order per address while allowing unrelated uploads to proceed. Added protection for delayed storage requests and a live shader progress setting. |
+| **R1.56** | Adjusted translation retries, descriptor reader locks, mesh dispatch batching and script recovery. Added slow-read correlation for texture lookups. |
+| **R1.57** | Reserved room for confirmed textures, reused blocks decoded by other workers and tracked readbacks through CPU copy completion. |
+| **R1.58** | Added Shift+F9 for shader preparation progress, with the same saved preference as F10. |
 
 ## Launcher and in-game features
 
 | Area | What is available |
 | --- | --- |
 | Interface | Synthwave launcher, icon, startup artwork and matching native overlays. Release identity is checked locally. Dead community links and the discontinued launcher update flow were removed. |
-| Runtime management | [Runtime inventory](ViceMeridian/launcher/src-tauri/src/runtimes.rs), integrity checks, repair controls and local configuration. Historical packages targeted ReShade 6.9.1.2251 and Universal MFG-Unlocker 1.8.1.72. The filtered R1.48 update leaves installed DLLs in place. |
+| Runtime management | [Runtime inventory](ViceMeridian/launcher/src-tauri/src/runtimes.rs), integrity checks, repair controls and local configuration. Historical packages targeted ReShade 6.9.1.2251 and Universal MFG-Unlocker 1.8.1.72. The filtered R1.58 update leaves installed DLLs in place. |
 | Neural rendering | [RenoDX integration](ViceMeridian/launcher/src-tauri/src/reno.rs) manages ReShade-side settings such as chained history, pass count, intensity, colour and structure. The setup separates neural rendering from the MFG unlock controls. Availability depends on installed components. |
 | Widescreen | [VM-Title.fx](ViceMeridian/portable/reshade-shaders/Shaders/VM-Title.fx) handles the Player screen and recognised loading artwork. With ReShade, its headers and ultrawide enabled, use `loading_art = fit` in `ultrawide/uw-options.ini`. It preserves the centre and stretches the outer edges. New scenes can use the same detection logic. |
-| Performance | **F9** cycles performance views. The expanded view reports base frame timings, waits, draws and resource activity. **System → Benchmark** uses [VIrage 0.7.3](ViceMeridian/launcher/src-tauri/src/benchmark.rs) in a provisioned build. |
+| Performance | **F9** cycles performance views. **Shift+F9** toggles shader preparation progress. The expanded view reports base frame timings, waits, draws and resource activity. **System → Benchmark** uses [VIrage 0.7.3](ViceMeridian/launcher/src-tauri/src/benchmark.rs) in a provisioned build. |
 | Exit | **Save first.** On the pause screen, when the exit prompt appears, hold both stick buttons or **End** for two seconds. Alternatively use **F10** or **View + Menu**, choose **Exit → Exit game** and confirm within six seconds. Exiting finishes pending writes without creating a save. Use F10 if Xbox Game Bar takes focus. |
 
 ## Upstream credits
@@ -134,12 +151,18 @@ See the [revision notes](PROVENANCE.md) for the scope and limits of each adaptat
 - [MandyFR and contributors](https://github.com/MandyFR/mandy/commit/4ce372829aa0c30bbee93fba983f797cb9696f5e) and [EngineHook](https://git.gtahub.st/system/EngineHook-archive) for script repairs and frame timing. Mandy also contributed the GPU resource descriptor and copy fence corrections.
 - [Sinkleberg and Vodka-Continued contributors](https://git.gtahub.st/ClemEsBot1/vodka-continued/commit/c978c8851fe659db5a63454476f54d959ac47920) for deferred pipeline preparation.
 - [VODKA Continued 1.1.6 beta 1](https://git.gtahub.st/ClemEsBot1/vodka-continued/commit/6b3bc01a1df8499f81d22b33fbb3b3b10b7bb34c) informed the R1.48 work on recording queues and submission overhead (lixonik) and earlier retirement of ray-tracing resources (Ibn_razzi). Vice Meridian implements these ideas in its classic renderer. Upload buffer ownership follows LarpCity #5399.
+### Contributions since R1.48
+
+- [Clancy](https://github.com/ka1qux/clancy-larp/commit/11a2ac6820dce430ab13f991fa780f16774047f1) supplied rendering and compatibility changes, with upstream contributions from Mandy, Tequila and WingVIn. [Mandy](https://github.com/MandyFR/mandy/commit/3fe2ed717daf31537237287cea1312a82e804186) informed the ETA and memory budget checks.
+- [PPDzero-QA’s Tequila proposal](https://github.com/recompdev/tequila/pull/577) and [shelvooo’s VODKA Continued proposal](https://git.gtahub.st/ClemEsBot1/vodka-continued/pulls/1184) informed lighting job scheduling.
+- Tequila-UMA, Clancy and Mandy informed the review of recording, ray regeneration and mesh dispatch overhead. CNF ee424ca0e9 informed independent changes to worker placement, memory headroom and diagnostics. No CNF binaries, shaders or caches are included.
+- See [provenance and contributor details](PROVENANCE.md) for revision links, attribution and implementation boundaries.
 
 ### Renderer scope
 
-R1.48 uses the classic D3D12 renderer. Native bindless rendering, a replacement asynchronous compute path and path tracing are outside this release.
+R1.58 uses the classic D3D12 renderer. Native bindless rendering, a replacement asynchronous compute path and path tracing are outside this release.
 
-## R1.48 settings
+## R1.58 settings
 
 The [launcher defaults](ViceMeridian/launcher/src-tauri/src/process/environment.rs) apply to child processes on Windows. Launching the core directly bypasses them. Nonempty inherited overrides take priority over defaults. Explicit profile settings can also affect the final command.
 
@@ -240,27 +263,9 @@ The [performance preset](Meridian-Performance.ini) is read through a [restricted
 
 </details>
 
-## Drive results
+## Performance testing
 
-The repeatable route runs east from North Mariana County across West Vice-Dale County toward N1N. The recurring slowdown starts around the highway rail crossing before the mod shop and canal. Later tests also covered Gelhorn, Key Lento, general city driving and mission sessions.
-
-**R1.17 general city drive** · RTX 4080 · 3× frame generation reported active · approximately 4 minutes 52 seconds of gameplay
-
-| Measurement | Observed |
-| --- | ---: |
-| Base frame intervals | 2,962 |
-| Mean base FPS | 10.14 |
-| Median frame interval | 98.2 ms |
-| 99th percentile frame interval | 131.7 ms |
-| Longest interval | 151.5 ms |
-| Intervals over 100 ms | 1,245 (42.0%) |
-| Intervals over 150 ms | 2 |
-| Last heavy section, approximately 13 seconds | 8.67 base FPS |
-| Mean draw count in that section | 14,124 per frame |
-
-The sample ends before the low-draw menu transition. The hitch reports showed zero recorded pipeline waits and GPU waits at log precision. Streamline logged 770 frame-timer warnings. Those warnings can overlap the same slow frames. The log does not establish their cause or measure displayed FPS.
-
-Earlier route tests suggested fewer repeated hitch bursts and smoother recovery on some highway passes. The remaining issue is sustained low base FPS under high draw load. The R1.17 sample is a single run without a matched control. Differences of 1–2 FPS are treated as inconclusive here.
+Frame generation can raise displayed FPS while base frames and game scripts still run slowly. Use the expanded F9 panel to compare base frame times and the slowest frames.
 
 For comparisons, warm the pipelines, use the same save, route, vehicle, camera, graphics and frame-generation settings, and record traffic, weather and focus changes. Compare sustained slow sections and frame-time percentiles. Check road detail, lighting, loading artwork and wheel ghosting separately. CPU timings can overlap.
 

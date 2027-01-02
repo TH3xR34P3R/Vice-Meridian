@@ -1,6 +1,15 @@
-param([string]$Tag = "R1.48", [switch]$TestBuild)
+param([string]$Tag = "R1.58", [switch]$TestBuild, [switch]$LocalPair)
 $ErrorActionPreference="Stop"
 $null=& "$PSScriptRoot/Set-MeridianVersion.ps1" -Tag $Tag -Check
+if ($LocalPair) {
+    if (!$TestBuild -or $Tag -notmatch '^R[0-9]+[.][0-9]+$') { throw 'Local pair requires a numeric test tag' }
+    $tools=Join-Path $PSScriptRoot '../tools'
+    $id=$Tag.Replace('.','')
+    foreach ($phase in 'Core','Launcher') {
+        & "$tools/Build-$phase-$id.ps1"
+    }
+    return
+}
 $archive=Join-Path $PSScriptRoot 'ViceMeridian\launcher\src-tauri\src\virage-v0.7.3-win-x64.zip'
 if (!(Test-Path -LiteralPath $archive -PathType Leaf)) { throw 'Missing VIrage input. See BUILD.md.' }
 if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne '157326c0b9a89ea5d6f0e2a7c1322a75779559e3c521ba218e2f1e714ef6be3d') { throw 'Unexpected VIrage SHA-256. See BUILD.md.' }

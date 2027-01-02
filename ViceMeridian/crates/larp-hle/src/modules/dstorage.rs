@@ -711,6 +711,7 @@ struct Submission {
 
 /// A read a worker runs.
 struct Job {
+    queued_us: u64,
     aged: bool,
     class: usize,
     lane: u64,
@@ -1153,7 +1154,15 @@ fn work(scheduler: &'static Scheduler, burst: bool, reader: usize, guard: bool) 
             current = base;
             shield::raise()
         });
+        let _ = stats::take_parts();
+        let io_start = Instant::now();
         let result = execute(&job.request, job.into.as_ref());
+        let io_us = io_start.elapsed().as_micros() as u64;
+        if io_us >= 25_000 {
+            let read_id = job.request.address_destination().map_or(0, |(addr,_)| larp_gpu::city_work::mark_read(addr as u64));
+            let [read_us, inflate_us, unpack_us, write_us, store_us] = stats::take_parts();
+            tracing::info!(io_us, read_us, inflate_us, unpack_us, write_us, store_us, read_id, queued_us = job.queued_us, lane = job.lane, request_seq = job.seq, bytes = job.request.destination_size, class = job.class, aged = job.aged, "Meridian slow storage read");
+        }
         let timing = read.map(|r| (r, Instant::now()));
         // Larger hosts keep their existing boosts. On shared cores protect
         // only an actual promotion. Track failed OS changes for the retry
@@ -1340,7 +1349,11 @@ impl Lanes {
         let mut id = ordinary;
         let mut arrival_floor = None;
         if self.barrier_prio {
-            if can_bypass && ordinary == winner && self.barrier_overrides < MAX_BARRIER_OVERRIDES
+            // Keep a repeatedly delayed realtime front from being displaced
+            // by younger polled requests during long streaming bursts.
+            let aged_front = self.lanes[&ordinary].reads.front()
+                .is_some_and(|(_, _, stamp, _)| stamp.at.elapsed() >= Duration::from_millis(if larp_gpu::city_work::active() { 8 } else { 16 }));
+            if !aged_front && can_bypass && ordinary == winner && self.barrier_overrides < MAX_BARRIER_OVERRIDES
                 && self.lanes[&ordinary].class == 3
                 && let Some(candidate) = self.polled_realtime(ordinary, fits)
             {
@@ -1373,6 +1386,7 @@ impl Lanes {
         let (remaining, stream_yield) = self.publish_pressure();
         let age = submitted.at.elapsed();
         Some(Job {
+            queued_us: age.as_micros() as u64,
             aged: age >= Duration::from_millis(8),
             class,
             lane: id,
@@ -2119,8 +2133,16 @@ fn execute(request: &Request, into: Option<&Destination>) -> Result<Served, HRES
         }
         return Ok(Served::Stored);
     }
+    if let Some(bytes) = miss.as_ref().and_then(|m| m.completed()) {
+        let entry = inflate_cache::Entry::Decoded(bytes);
+        return write_decoded(request, into, None, |out| entry.fill(request, out));
+    }
     let source = unpacked_source(request, bc)?;
     if let Some(miss) = miss {
+        if let Some(bytes) = miss.completed() {
+            let entry = inflate_cache::Entry::Decoded(bytes);
+            return write_decoded(request, into, None, |out| entry.fill(request, out));
+        }
         let entry = miss.serve(request, source)?;
         if let inflate_cache::Entry::Decoded(bytes) = &entry {
             // The RAM cache already owns the verified prefix. Give the

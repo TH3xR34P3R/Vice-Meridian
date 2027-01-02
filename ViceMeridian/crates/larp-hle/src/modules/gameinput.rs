@@ -777,17 +777,36 @@ pub(crate) fn set_perf_key(vk: u8) {
 /// Track physical edges on the poll thread, even while disabled or capturing.
 /// A key held across a live change must be released before it can toggle.
 /// While F10 is open, keep Page Up / Page Down working as its tab keys.
-fn perf_key(mut keys: Vec<KeyState>, toggle: impl FnOnce()) -> Vec<KeyState> {
+fn perf_key(keys: Vec<KeyState>, toggle: impl FnOnce()) -> Vec<KeyState> {
+    overlay_keys(keys, toggle, crate::settings::toggle_shader_progress)
+}
+
+fn overlay_keys(mut keys: Vec<KeyState>, toggle: impl FnOnce(), shader: impl FnOnce()) -> Vec<KeyState> {
     thread_local! {
         static HELD: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
     }
     let key = PERF_KEY.load(Ordering::Relaxed);
+    const F9: u8 = 0x78;
+    let mut f9_held = false;
     let was_held = HELD.with_borrow_mut(|held| {
+        f9_held = held.contains(&F9);
         let previous = held.contains(&key);
         held.clear();
         held.extend(keys.iter().map(|k| k.virtual_key));
         previous
     });
+    // Keep F9 reserved through key-up if Shift is released first.
+    // Leave Shift itself available to movement and menu navigation.
+    thread_local! { static TAKEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+    if !keys.iter().any(|k| k.virtual_key == F9) {
+        TAKEN.set(false);
+    } else if !mnk::capturing_rebind() {
+        if !f9_held && keys.iter().any(|k| matches!(k.virtual_key, 0x10 | 0xA0 | 0xA1)) {
+            TAKEN.set(true);
+            shader();
+        }
+        if TAKEN.get() { keys.retain(|k| k.virtual_key != F9); }
+    }
     let menu_tab_key = mnk::menu_open() && matches!(key, 0x21 | 0x22);
     if key != 0 && !mnk::capturing_rebind() && !menu_tab_key {
         let before = keys.len();

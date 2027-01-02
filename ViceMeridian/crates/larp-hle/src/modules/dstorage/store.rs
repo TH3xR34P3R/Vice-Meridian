@@ -26,7 +26,7 @@
 //! Entries are written by one thread from a queue of at most 256 MiB of
 //! decoded bytes; a result that does not fit is not stored (counted). The
 //! BCPack budget is `LARP_DSTORAGE_CACHE_GB` (16 GiB by default). Plain
-//! zlib has a separate `LARP_DSTORAGE_ZLIB_CAP_MB` budget (up to 4096 MiB
+//! zlib has a separate `LARP_DSTORAGE_ZLIB_CAP_MB` budget (normally 4096 MiB, up to 10 GiB on roomy volumes
 //! by default). Only the writer rotates segments, evicting the least recently
 //! used closed pairs. Recency starts in generation order on each launch.
 //! With plain zlib on, hosts with 16 GiB of RAM or less stop new records at
@@ -460,6 +460,32 @@ pub(crate) fn open(dir: PathBuf) {
         std::env::var("LARP_DSTORAGE_ZLIB_ROTATE").ok().as_deref(),
     );
     store.free_floor = retention_floor(std::env::var("LARP_KEEP_MIN_FREE_MB").ok().as_deref(), volume_size(&dir));
+    // Expand automatic budgets only on a volume with room for both caches
+    // and another complete copy above its configured free-space reserve.
+    if store.auto_bcpack_cap || store.auto_zlib_cap {
+        let free = super::super::storage::disk_free(&dir);
+        // Credit existing cache files so filling the cache does not itself
+        // trigger eviction on the next launch. Never credit more than 28 GiB.
+        let existing = std::fs::read_dir(&dir).into_iter().flatten().flatten()
+            .filter(|e| {
+                let name = e.file_name();
+                let name = name.to_string_lossy();
+                name == "data.bin" || name == "index.bin" ||
+                    (name.starts_with("zlib-") && (name.ends_with(".dat") || name.ends_with(".idx")))
+            })
+            .filter_map(|e| e.metadata().ok()).filter(|m| m.is_file())
+            .fold(0u64, |sum, m| sum.saturating_add(m.len()));
+        if roomy_cache(free, store.free_floor, existing) {
+            if store.auto_bcpack_cap {
+                store.bcpack_cap = 18 << 30;
+            }
+            if store.auto_zlib_cap {
+                store.zlib_cap = 10 << 30;
+                store.effective_zlib_cap.store(store.zlib_cap, Relaxed);
+            }
+            tracing::info!(textures = store.bcpack_cap, zlib = store.zlib_cap, "DirectStorage automatic cache budgets in bytes");
+        }
+    }
     if STORE.set(store).is_err() {
         return;
     }
@@ -894,16 +920,25 @@ fn startup_bcpack_limit(store: &Store, used: u64, free: u64) -> u64 {
     target.min(used.saturating_sub(deficit))
 }
 
+fn roomy_cache(free: u64, floor: u64, existing: u64) -> bool {
+    free != u64::MAX && disk_budget(free, floor).saturating_add(existing.min(28 << 30)) >= 56 << 30
+}
+
+#[cfg(test)]
 fn default_zlib_cap(used: u64, free: u64, floor: u64) -> u64 {
+    bounded_zlib_cap(used, free, floor, DEFAULT_ZLIB_CAP_MB << 20)
+}
+
+fn bounded_zlib_cap(used: u64, free: u64, floor: u64, ceiling: u64) -> u64 {
     // Unknown space permits no growth but does not justify evicting records.
     if free == u64::MAX {
-        return (DEFAULT_ZLIB_CAP_MB << 20).min(used);
+        return ceiling.min(used);
     }
     let available = disk_budget(free, floor);
     let deficit = floor.saturating_add(DISK_MARGIN).saturating_sub(free);
     // A write transfers bytes from available to used without raising the
     // next launch's cap. Reserve half the combined space for other users.
-    (DEFAULT_ZLIB_CAP_MB << 20).min(used.saturating_sub(deficit).saturating_add(available) / 2)
+    ceiling.min(used.saturating_sub(deficit).saturating_add(available) / 2)
 }
 
 fn load(store: &Store, dir: &Path) -> std::io::Result<Files> {
@@ -1005,7 +1040,7 @@ fn restore_segments(
     }
     if store.auto_zlib_cap {
         let free = super::super::storage::disk_free(dir);
-        files.cap = default_zlib_cap(files.used, free, store.free_floor);
+        files.cap = bounded_zlib_cap(files.used, free, store.free_floor, store.zlib_cap);
     }
     Ok(())
 }
@@ -1223,7 +1258,7 @@ fn append_batch_with(
     // A failed free-space query is not evidence of disk pressure.
     let mut pressure_attempted = free == u64::MAX;
     if files.needs_headroom_check(store) {
-        files.cap = default_zlib_cap(files.used, free, store.free_floor);
+        files.cap = bounded_zlib_cap(files.used, free, store.free_floor, store.zlib_cap);
         files.publish(store);
     }
     let target = SEGMENT_BYTES.min(files.cap / 4);
@@ -3651,4 +3686,16 @@ mod tests {
         }
     }
 
+}
+
+#[test]
+fn cache_space_and_restarts() {
+    let floor = 4 << 30;
+    let reserve = floor + DISK_MARGIN;
+    assert!(roomy_cache(reserve + (56 << 30), floor, 0));
+    assert!(roomy_cache(reserve + (30 << 30), floor, 26 << 30));
+    assert!(!roomy_cache(reserve + (27 << 30), floor, u64::MAX));
+    assert!(!roomy_cache(u64::MAX, floor, 0));
+    assert_eq!(bounded_zlib_cap(0, reserve + (40 << 30), floor, 10 << 30), 10 << 30);
+    assert_eq!(bounded_zlib_cap(0, reserve + (2 << 30), floor, 10 << 30), 1 << 30);
 }

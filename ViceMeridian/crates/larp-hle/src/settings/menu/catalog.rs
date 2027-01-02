@@ -547,6 +547,8 @@ options! {
         "perf_alerts" => row("Performance alerts",
             "Auto warns you when VRAM, memory or shader compilation lowers your FPS. \
              Always shows what is holding your FPS back at the top of the screen."),
+        "shader_progress" => row("Shader progress bar",
+            "Shift+F9 shows or hides shader and pipeline progress and ETA. Preparation continues while hidden."),
     }
     CONTROLLER("Controller") {
         "left_stick_sensitivity" => row("Left stick sensitivity",
@@ -755,6 +757,8 @@ pub(super) fn choice(key: &str, text: &'static str) -> Cow<'static, str> {
         (_, "rcas") => "RCAS",
         (_, "cas") => "CAS",
         (_, "nis") => "NIS",
+        ("shader_progress", "off") => "Hidden",
+        ("shader_progress", "on") => "Shown",
         (_, "off") => "Off",
         (_, "on") => "On",
         (_, "boost") => "Boost",
@@ -1003,6 +1007,7 @@ mod tests {
             "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F11", "F12", "Insert",
             "Home", "End", "Page Up", "Page Down", "Pause", "Scroll Lock", "Print Screen", "Off",
         ]);
+        assert_eq!(steps("shader_progress"), ["Hidden", "Shown"]);
         assert_eq!(steps("perf_alerts"), ["Off", "Auto", "Always"]);
         assert_eq!(steps("display_mode"), ["Windowed", "Borderless"]);
         let scales = steps("scaling_mode");

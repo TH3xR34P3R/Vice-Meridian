@@ -403,6 +403,13 @@ fn lookup_with_limit(request: &Request, limit: usize) -> Lookup {
 }
 
 impl Miss {
+    // Another worker may have published this block during disk I/O.
+    // Never wait on that decoder or hold a shard across a destination write.
+    pub(super) fn completed(&self) -> Option<Arc<Vec<u8>>> {
+        let (key, _) = self.0.as_ref()?;
+        let mut guard = shard(key).try_lock().ok()?;
+        guard.get(key)
+    }
     /// Promote a verified disk hit using the same key, admission limits and
     /// retirement path as a fresh inflate. A failed copy is just a cache miss.
     pub(super) fn remember_stored(self, bytes: &[u8]) {

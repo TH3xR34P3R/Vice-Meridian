@@ -12,7 +12,7 @@
     "dsTriggerStrength": "strong",
     "dsTriggers": true,
     "dstorageCacheGb": null,
-    "hidePipelineBanner": true,
+    "hidePipelineBanner": false,
     "keptMipsMb": null,
     "lazyPipelines": false,
     "mipBias": null,

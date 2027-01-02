@@ -25,6 +25,8 @@ pub mod callhook;
 mod console_insn;
 mod crash;
 mod frame_batch_take;
+mod city;
+pub use city::install_city_fixes;
 mod parachute_guard;
 mod script_guard;
 mod script_report;

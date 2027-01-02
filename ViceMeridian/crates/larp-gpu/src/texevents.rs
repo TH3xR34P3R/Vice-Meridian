@@ -797,10 +797,12 @@ impl Hosted {
     pub(crate) fn texture(&self, by: Maker) -> Option<&ID3D12Resource> {
         // Both early SRVs (including cache hits) and loaded resource objects
         // pass here. Mark before handing out the resource, even on failure.
-        if matches!(by, Maker::Slot) && !self.ready() {
+        let demand = matches!(by, Maker::Slot) && !self.ready();
+        let started = demand.then(std::time::Instant::now);
+        if demand {
             self.slot_requested.store(true, std::sync::atomic::Ordering::Release);
         }
-        self.made
+        let made_slot = self.made
             .get_or_init(|| {
                 // One made early is taken; one being made early is waited
                 // for. From here on none is made early.
@@ -814,7 +816,9 @@ impl Hosted {
                 made
             })
             .as_ref()
-            .map(|(texture, _)| texture)
+            .map(|(texture, _)| texture);
+        if let Some(start) = started { crate::route_pressure::slot(start.elapsed().as_micros() as u64); }
+        made_slot
     }
 
     /// Makes the texture ahead of the drain that needs it (`crate::mips`'s
@@ -1598,6 +1602,7 @@ enum ReadBy {
 
 enum ReadTurn<'a> {
     Drain,
+    TryDrain,
     Worker,
     Defer(&'a Arc<Shard>),
 }
@@ -1691,7 +1696,7 @@ impl Late {
     // this address to the drain. A blocking reader waits with only the
     // event mutex, never the shard, registry or upload queue.
     fn read_turn(&self, turn: ReadTurn<'_>, read: impl FnOnce(&mut Option<UploadCharge>) -> Bytes) -> bool {
-        let by_drain = matches!(turn, ReadTurn::Drain);
+        let by_drain = matches!(turn, ReadTurn::Drain | ReadTurn::TryDrain);
         {
             let mut state = self.state();
             // A drain-only event holds the worker's place even before its
@@ -1700,6 +1705,7 @@ impl Late {
             while matches!(*state, Bytes::Reading | Bytes::Cancelled)
                 || (wait_for_drain && matches!(*state, Bytes::Waiting))
             {
+                if matches!(turn, ReadTurn::TryDrain) { return false; }
                 if let ReadTurn::Defer(shard) = turn {
                     self.defer(shard);
                     return false;
@@ -1774,6 +1780,7 @@ impl Late {
         // A worker over the upload bound hands this read back to the drain.
         // A later, smaller upload must not overtake it.
         while state.pending() {
+            if matches!(turn, ReadTurn::TryDrain) { return false; }
             if let ReadTurn::Defer(shard) = turn {
                 self.defer(shard);
                 return false;
@@ -3140,7 +3147,13 @@ pub(crate) fn peek_ready(view: &View) -> Option<bool> {
 /// of another description, no memory (address 0, not counted here), a mip
 /// handle with no texture yet.
 pub(crate) fn lookup(view: &View) -> Result<(Arc<Hosted>, [u32; 10]), Miss> {
-    with_registry(|r| find(r, view)).take()
+    let found = with_registry(|r| find(r, view));
+    if let View::Placed(false, _, desc) = view
+        && let Some((read_id, lookup_ms)) = crate::city_work::match_read(address(desc))
+    {
+        tracing::info!(read_id, lookup_ms, clamped = found.clamped, available = found.texture.is_ok(), "Meridian texture lookup after slow read");
+    }
+    found.take()
 }
 
 /// What the registry has for a record ([`find`]): the texture and the view
@@ -5679,8 +5692,32 @@ pub(crate) fn take() -> Option<Drained> {
         match taken {
             Ok(taken) => break taken?,
             Err(unread) => {
-                for late in &unread {
-                    read_late(late, true);
+                // The submission order is unchanged. Read independent addresses
+                // while a worker owns a head, never passing it at the same address.
+                let start = std::time::Instant::now();
+                let mut blocked = std::collections::HashSet::new();
+                if unread.len() > 1 {
+                    for late in &unread {
+                        if !blocked.contains(&late.address)
+                            && !late.read_turn(ReadTurn::TryDrain, |charge| read_bytes(late, true, charge))
+                        {
+                            blocked.insert(late.address);
+                        }
+                    }
+                }
+                let assisted = start.elapsed();
+                if unread.len() == 1 || !blocked.is_empty() {
+                    for late in &unread {
+                        if unread.len() == 1 || blocked.contains(&late.address) {
+                            read_late(late, true);
+                        }
+                    }
+                }
+                let elapsed = start.elapsed();
+                if elapsed.as_millis() >= 8 {
+                    tracing::info!(jobs = unread.len(), blocked = blocked.len(),
+                        assist_us = assisted.as_micros() as u64, total_us = elapsed.as_micros() as u64,
+                        "Meridian slow texture drain");
                 }
             }
         }

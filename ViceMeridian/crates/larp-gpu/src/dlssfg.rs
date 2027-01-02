@@ -3086,6 +3086,21 @@ fn streamline_frame(
     const SL_STUCK_AFTER: u32 = 90;
     const SL_STUCK_TRIES: u32 = 3;
     const SL_RETRY_COOLDOWN: Duration = Duration::from_secs(15);
+    // A long title frame can make Streamline discard one generated interval.
+    // Keep actual output accounting, but count only consecutive usable samples
+    // toward an early rearm. Retain the original watchdog for SDK errors.
+    static SINGLE: AtomicU32 = AtomicU32::new(0);
+    let valid_single = focused && !focus_regained && continuous && !reset && status == 0
+        && presented == 1 && active_count > 0;
+    let singles = if valid_single {
+        SINGLE.fetch_add(1, Relaxed).saturating_add(1)
+    } else {
+        let previous = SINGLE.swap(0, Relaxed);
+        if previous >= 2 {
+            tracing::info!(previous, presented, gap_us, "Meridian end of single-present streak");
+        }
+        0
+    };
     if focus_regained || presented >= 2 {
         STUCK.store(0, Relaxed);
         TRIES.store(0, Relaxed);
@@ -3096,7 +3111,8 @@ fn streamline_frame(
         STUCK.store(0, Relaxed);
     } else if TRIES.load(Relaxed) < SL_STUCK_TRIES {
         let stuck = STUCK.fetch_add(1, Relaxed) + 1;
-        if stuck >= SL_STUCK_AFTER {
+        if stuck >= SL_STUCK_AFTER || (singles >= 45 && stuck >= 45 && gap_us >= 66_667) {
+            SINGLE.store(0, Relaxed);
             STUCK.store(0, Relaxed);
             let tries = TRIES.fetch_add(1, Relaxed) + 1;
             *held(&LAST_RETRY) = Some(Instant::now());
@@ -3107,7 +3123,7 @@ fn streamline_frame(
                 "DLSS-G re-arm failed"
             };
             tracing::warn!(
-                presents = SL_STUCK_AFTER,
+                presents = stuck,
                 tries,
                 state_ok = state.is_some(),
                 status = format_args!("{status:#x}"),

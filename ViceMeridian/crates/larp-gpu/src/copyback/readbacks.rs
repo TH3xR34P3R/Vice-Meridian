@@ -602,7 +602,15 @@ pub(crate) fn land(backs: Vec<Back>) {
             verify(c, v);
             continue;
         }
-        rb.in_air.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
+        // Keep the read visible until the mapped copy has actually landed.
+        // Unwind and failed maps retire the pending marker as well.
+        struct Landing<'a>(&'a Readback);
+        impl Drop for Landing<'_> {
+            fn drop(&mut self) {
+                self.0.in_air.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
+            }
+        }
+        let _landing = Landing(rb);
         let waited = frame.saturating_sub(back.frame);
         add(LATENCY_FRAMES, waited);
         EVER[LATENCY_MOST].fetch_max(waited, Relaxed);
@@ -645,6 +653,7 @@ pub(crate) fn land(backs: Vec<Back>) {
         #[cfg(feature = "diagnostics")]
         rb.landings.fetch_add(1, Relaxed);
         add(LANDED, 1);
+        crate::route_pressure::landing(waited, c.bytes() as u64);
         add(LANDED_BYTES, c.bytes());
     }
 }
@@ -674,6 +683,7 @@ pub(crate) fn locked(rb: &Readback, read: bool) {
         return;
     }
     let in_air = rb.in_air.lock().unwrap_or_else(|e| e.into_inner()).front().copied();
+    if in_air.is_some() { crate::route_pressure::pending_read(); }
     let landed = rb.landed_sent.load(Relaxed);
     let frame = crate::frame::current();
     let found = match (landed, in_air) {

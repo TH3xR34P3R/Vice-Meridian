@@ -455,7 +455,11 @@ fn edit_with_gpu(
             // Probe on explicit selection so startup and unrelated profiles stay unchanged.
             if config.meridian_profile_added && name == "Natural Realism - Quality MFG" {
                 let file = parse_profile(include_str!("natural-realism-mfg.json"))?;
-                if selected == snapshot(file.launch, file.settings)
+                // Existing presets may have shipped with the banner hidden.
+                // Keep the saved choice independent of GPU adaptation.
+                let mut bundled = snapshot(file.launch, file.settings);
+                bundled.launch.hide_pipeline_banner = selected.launch.hide_pipeline_banner;
+                if selected == bundled
                     && matches!(vendor(), Some(0x1002 | 0x8086))
                 {
                     // Auto prefers FSR here and permits the title fallback without its DLLs.
@@ -560,6 +564,8 @@ mod tests {
     #[test]
     fn bundled_preset_is_optional_and_tracks_the_selected_screen() {
         let mut c = Config::default();
+        assert!(!c.launch.hide_pipeline_banner);
+        c.launch.hide_pipeline_banner = true;
         c.launch.resolution = "1920x1080".into();
         let original = c.launch.clone();
         offer_meridian(&mut c).unwrap();
@@ -567,6 +573,7 @@ mod tests {
         assert_eq!(c.launch,original);
         let name = "Natural Realism - Quality MFG";
         let launch = &c.profiles[name].launch;
+        assert!(!launch.hide_pipeline_banner);
         assert_eq!(launch.resolution,"default");
         assert!(launch.ultrawide);
         for (w,h) in [(1920,1080),(2560,1440),(3440,1440),(3840,2160),(5120,1440)] {

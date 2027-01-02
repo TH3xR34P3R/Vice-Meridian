@@ -1545,6 +1545,8 @@ fn frames() -> std::sync::MutexGuard<'static, Frames> {
 /// frames the render thread did not begin and posted ones the submit thread
 /// did not; calls NVAPI refused.
 static SLEEPS: AtomicU64 = AtomicU64::new(0);
+static SL_LONG: AtomicU64 = AtomicU64::new(0);
+static SL_LONG_UNHELD: AtomicU64 = AtomicU64::new(0);
 static SLEPT_US: AtomicU64 = AtomicU64::new(0);
 static LONGEST_US: AtomicU64 = AtomicU64::new(0);
 static OF_A_TICK: AtomicU64 = AtomicU64::new(0);
@@ -1608,6 +1610,12 @@ pub fn tick_begin() {
         let slept = before.elapsed().as_micros() as u64;
         crate::host::note_hitch_us(crate::host::HITCH_REFLEX, slept);
         SLEEPS.fetch_add(1, Relaxed);
+        if slept_ok && slept >= 5_000 && matches!(api, Backend::Streamline) {
+            SL_LONG.fetch_add(1, Relaxed);
+            if !sleep_held() {
+                SL_LONG_UNHELD.fetch_add(1, Relaxed);
+            }
+        }
         SLEPT_US.fetch_add(slept, Relaxed);
         LONGEST_US.fetch_max(slept, Relaxed);
     }
@@ -1692,6 +1700,11 @@ impl Drop for PresentFrame {
 pub(crate) fn line() {
     if !ACTIVE.load(Relaxed) {
         return;
+    }
+    let long_sl = SL_LONG.swap(0, Relaxed);
+    let unheld = SL_LONG_UNHELD.swap(0, Relaxed);
+    if long_sl != 0 || unheld != 0 {
+        tracing::info!(long_sl, unheld, "Streamline waits >=5 ms, including waits without pacing or generation holds");
     }
     let sleeps = SLEEPS.swap(0, Relaxed);
     let avg_ms = SLEPT_US.swap(0, Relaxed) as f64 / 1e3 / sleeps.max(1) as f64;

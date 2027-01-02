@@ -125,7 +125,11 @@ pub(crate) unsafe fn create(
     observe(crate::pipeline::pso_observer(), kind, name, mode, || {
         // SAFETY: the caller keeps the descriptor and its data live for
         // both the native guard and the direct call.
-        unsafe { create_inner(desc, Some(name), mode) }
+        let started = std::time::Instant::now();
+        // SAFETY: the caller keeps the descriptor alive across this call.
+        let result = unsafe { create_inner(desc, Some(name), mode) };
+        crate::route_pressure::pipeline(false, started.elapsed().as_micros() as u64);
+        result
     })
 }
 

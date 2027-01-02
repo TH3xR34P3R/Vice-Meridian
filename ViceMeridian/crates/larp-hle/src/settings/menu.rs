@@ -249,6 +249,20 @@ pub(crate) fn cycle_overlay() {
     }
 }
 
+pub(crate) fn toggle_shader_progress() {
+    let mut guard = super::state();
+    let Some(s) = guard.as_mut() else { return };
+    if !change::flush(s) { return; }
+    let Some(index) = s.opts.iter().position(|o| o.def.key == "shader_progress" && o.env.is_none()) else { return };
+    // The built-in default is shown. An explicit "on" also overrides a
+    // hidden launcher preference when the settings file is read back.
+    let next = if s.opts[index].wanted == Some(0) { 1 } else { 0 };
+    change::change(s, index, Some(next));
+    if s.menu.open {
+        view::refresh(s, Instant::now(), true);
+    }
+}
+
 fn output() -> (u32, u32) {
     super::RUN_OUTPUT.lock().unwrap_or_else(|e| e.into_inner()).size
 }

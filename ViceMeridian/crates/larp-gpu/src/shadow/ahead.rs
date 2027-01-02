@@ -93,18 +93,22 @@ pub(super) fn take(key: Key, bytes: u64, plan: &Plan) -> Option<Arc<Shadow>> {
 }
 
 fn room() -> bool {
-    crate::host::shadow_ram_ok() && crate::cardmem::pressure_level() == 0
+    !crate::loading_room::holding() && crate::host::shadow_ram_ok() && crate::cardmem::pressure_level() == 0
         && crate::ram::memory().is_some_and(|m| m.free.min(m.commit_free) >= 3 << 30)
         && crate::cardmem::figures().is_some_and(|f| f.target().saturating_sub(f.used) >= 512 << 20)
 }
 
-fn trim(all: bool) {
+fn trim(all: bool, backoff: &mut crate::frame_work::Backoff) {
     let mut dropped = Vec::new();
     {
         let mut ready = READY.lock().unwrap_or_else(|e| e.into_inner());
         for i in (0..ready.len()).rev() {
             if all || ready[i].at.elapsed() >= TTL { dropped.push(ready.swap_remove(i)); }
         }
+    }
+    if !all {
+        let now = Instant::now();
+        for r in &dropped { backoff.expire(r.key, r.copy.len, now); }
     }
     EXPIRED.fetch_add(dropped.len() as u64, Relaxed);
     drop(dropped);
@@ -117,7 +121,7 @@ fn charge(bytes: u64, used: u64, idle: u64) -> Option<u64> {
     (cost <= FRAME_BYTES.saturating_sub(used) && cost <= IDLE_BYTES.saturating_sub(idle)).then_some(cost)
 }
 
-fn prepare(h: Hint, used: &mut u64) -> Option<()> {
+fn prepare(h: Hint, used: &mut u64, backoff: &mut crate::frame_work::Backoff) -> Option<()> {
     let addr = h.address;
     let (key, bytes, object) = {
         let map = BUFFERS.try_read().ok()?;
@@ -125,6 +129,7 @@ fn prepare(h: Hint, used: &mut u64) -> Option<()> {
         if entry.taken || entry.shadow.is_some() { return None; }
         (key, entry.end.checked_sub(key.0)?, entry.object.clone())
     };
+    if backoff.cooling(key, bytes, Instant::now()) { return None; }
     if !valid(key.0, bytes) || crate::heapfeed::holds(key.0, bytes)
         || crate::pieces::holds(key.0, bytes)
         || crate::regions::owned(key.0 as usize, bytes as usize)
@@ -164,26 +169,27 @@ fn worker(rx: mpsc::Receiver<Hint>) {
     if unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) }.is_err() { return; }
     tracing::info!("Meridian background buffer preparation active");
     let (mut frame, mut used, mut allowed) = (u64::MAX, 0, false);
+    let mut backoff = crate::frame_work::Backoff::default();
     let mut report = Instant::now();
     loop {
         let h = match rx.recv_timeout(Duration::from_millis(250)) {
             Ok(h) => h,
-            Err(mpsc::RecvTimeoutError::Timeout) => { trim(false); continue; }
-            Err(_) => { trim(true); return; }
+            Err(mpsc::RecvTimeoutError::Timeout) => { trim(false, &mut backoff); continue; }
+            Err(_) => { trim(true, &mut backoff); return; }
         };
         let now = crate::frame::current();
         if now != frame {
             frame = now;
             used = 0;
             allowed = room();
-            trim(!allowed);
+            trim(!allowed, &mut backoff);
         }
         if allowed && used < FRAME_BYTES && now.saturating_sub(h.frame) <= 1 && h.at.elapsed() < Duration::from_millis(100) {
-            let _ = prepare(h, &mut used);
+            let _ = prepare(h, &mut used, &mut backoff);
         }
         if report.elapsed() >= Duration::from_secs(10) {
             tracing::info!(prepared=BUILT.swap(0, Relaxed), hits=HITS.swap(0, Relaxed),
-                expired=EXPIRED.swap(0, Relaxed), allowed, "Meridian buffer ahead");
+                expired=EXPIRED.swap(0, Relaxed), cooled=std::mem::take(&mut backoff.skipped), allowed, "Meridian buffer ahead");
             report = Instant::now();
         }
     }
