@@ -4,6 +4,9 @@
 
 Vice Meridian is a personal Windows fork built around long gameplay sessions and high-speed driving into Vice City. The main goals are consistent frame delivery, timely road texture loading and compatibility with existing saves, ReShade and frame generation.
 
+> [!CAUTION]
+> **Beware of a fake download sites.** Download the builds only from the [Releases page of this repository]([https://github.com/isaac-btw/AmericasLauncher/releases](https://github.com/TH3xR34P3R/Vice-Meridian/releases)). Compare the SHA-256 of the zip you downloaded to the builds here.
+
 [Screenshots](#screenshots) · [Release history](#release-history) · [Upstream credits](#upstream-credits) · [R1.58 settings](#r158-settings) · [Performance testing](#performance-testing) · [Build instructions](BUILD.md)
 
 > [!WARNING]
@@ -12,6 +15,10 @@ Vice Meridian is a personal Windows fork built around long gameplay sessions and
 Select the untouched **Natural Realism - Quality MFG** preset to apply GPU-specific settings. On Radeon and Intel GPUs, Auto upscaling uses FSR when available and falls back to the game upscaler otherwise. The preset requests FSR 2× frame generation and disables Ray Reconstruction, Reflex and the MFG Unlocker. Install AMD FidelityFX under **System → Runtimes** for FSR. NVIDIA and unidentified GPUs retain the existing preset. Active profiles, edited presets, display selection and graphics quality settings are preserved during the update.
 
 ## R1.58 downloads
+
+> [!IMPORTANT]
+> This project is intended **only for games you legally own**, unpacked on your own PC. 
+Vice Meridian **not** include, download, or distribute games, keys, or console SDK files.
 
 **Sunset** is the default for fresh installations and the F9 and F10 overlays. Existing themes and custom colours are preserved. To switch an existing installation, open **Settings → Launcher → Theme**, choose **Sunset** and restart the game.
 
@@ -282,5 +289,8 @@ For comparisons, warm the pipelines, use the same save, route, vehicle, camera, 
 ## Source and licensing
 
 [Build guide](BUILD.md) · [Export notes](PROVENANCE.md) · [Source references](SOURCE-REFERENCES.md) · [License](LICENSE) · [Component notices](licenses)
+
+> [!WARNING]
+> Vice Meridian is an independent open-source project and has **no affiliation, association, authorization, endorsement, or connection whatsoever with Grand Theft Auto (GTA), Rockstar Games, or Take-Two Interactive**. It is also not affiliated with the developers of VIctory, ReVIctory or Portwatch VI or other fork. Those projects are developed separately under their own licenses. Use of pirated or leaked content is not supported.
 
 The Rust workspace declares GPL-3.0-or-later. Individual components retain their own terms and attribution. Review the [export notes](PROVENANCE.md) and external dependency requirements before redistribution.
