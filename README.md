@@ -18,7 +18,7 @@ Select the untouched **Natural Realism - Quality MFG** preset to apply GPU-speci
 
 > [!IMPORTANT]
 > This project is intended **only for games you legally own**, unpacked on your own PC. 
-Vice Meridian **not** include, download, or distribute games, keys, or console SDK files.
+Vice Meridian does and will **not** include, download, or distribute games, keys, or console SDK files.
 
 **Sunset** is the default for fresh installations and the F9 and F10 overlays. Existing themes and custom colours are preserved. To switch an existing installation, open **Settings → Launcher → Theme**, choose **Sunset** and restart the game.
 
