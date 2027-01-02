@@ -128,6 +128,10 @@ R1.56 keeps the existing deferred recording and descriptor locking design. Tequi
 
 R1.57 uses the CNF ee424ca0e9 settings guide and diagnostic labels as references for an independent implementation. It limits speculative texture creation using estimated concurrent bytes and the remaining card target after safety margins. Confirmed work keeps its existing mip levels. Storage workers can reuse a decoded block published during a cache miss. Pending readback markers survive until the CPU copy completes. Route logs separate worker queue delay from pipeline creation time and track texture demand, deferred copies and slow storage phases. No CNF code, cache files or executable components are included.
 
+### Further CNF work
+
+The guide and diagnostic labels do not establish how CNF schedules work internally. Once CNF is open source, we plan to compare its texture scheduling, storage decoding and GPU readback handling with Meridian, then implement compatible improvements after license review and testing. Any direct reuse will be credited to the relevant upstream revision and contributors.
+
 ## R1.58
 
 Shift+F9 uses the existing shader progress setting. The input handler checks the F9 press edge, respects rebinding mode and keeps the performance overlay independent.

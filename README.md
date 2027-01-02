@@ -155,8 +155,18 @@ See the [revision notes](PROVENANCE.md) for the scope and limits of each adaptat
 
 - [Clancy](https://github.com/ka1qux/clancy-larp/commit/11a2ac6820dce430ab13f991fa780f16774047f1) supplied rendering and compatibility changes, with upstream contributions from Mandy, Tequila and WingVIn. [Mandy](https://github.com/MandyFR/mandy/commit/3fe2ed717daf31537237287cea1312a82e804186) informed the ETA and memory budget checks.
 - [PPDzero-QA’s Tequila proposal](https://github.com/recompdev/tequila/pull/577) and [shelvooo’s VODKA Continued proposal](https://git.gtahub.st/ClemEsBot1/vodka-continued/pulls/1184) informed lighting job scheduling.
-- Tequila-UMA, Clancy and Mandy informed the review of recording, ray regeneration and mesh dispatch overhead. CNF ee424ca0e9 informed independent changes to worker placement, memory headroom and diagnostics. No CNF binaries, shaders or caches are included.
+- Tequila-UMA, Clancy and Mandy informed the review of recording, ray regeneration and mesh dispatch overhead.
 - See [provenance and contributor details](PROVENANCE.md) for revision links, attribution and implementation boundaries.
+
+### CNF credits
+
+Thanks to the CNF developer for build `ee424ca0e9`. Its settings guide and diagnostic messages informed the following improvements, implemented independently in Vice Meridian and included in R1.58.
+
+- **Worker scheduling** — Recording workers use physical core counts. Video worker placement is optional.
+- **Texture streaming and storage** — Cache budgets and limits on speculative texture creation leave room for confirmed requests without reducing their mip quality. Storage workers can reuse blocks another worker has already decoded.
+- **GPU readback and diagnostics** — Pending readbacks stay marked until the CPU copy finishes. Diagnostics distinguish pipeline queue delays from compilation time and report Streamline waits, texture demand, deferred copies and slow storage operations.
+
+Vice Meridian includes no CNF source code, binaries, shaders or caches. Once CNF is open source, we plan to review its implementation and integrate further compatible improvements under its license, with credit to the contributors.
 
 ### Renderer scope
 
