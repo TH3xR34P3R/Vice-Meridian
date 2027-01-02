@@ -5,7 +5,7 @@
 Vice Meridian is a personal Windows fork built around long gameplay sessions and high-speed driving into Vice City. The main goals are consistent frame delivery, timely road texture loading and compatibility with existing saves, ReShade and frame generation.
 
 > [!CAUTION]
-> **Beware of a fake download sites.** Download the builds only from the [Releases page of this repository]([https://github.com/isaac-btw/AmericasLauncher/releases](https://github.com/TH3xR34P3R/Vice-Meridian/releases)). Compare the SHA-256 of the zip you downloaded to the builds here.
+> **Beware of fake download sites.** Download the builds only from the [Releases page of this repository]([https://github.com/isaac-btw/AmericasLauncher/releases](https://github.com/TH3xR34P3R/Vice-Meridian/releases)). Compare the SHA-256 of the zip you downloaded to the builds here.
 
 [Screenshots](#screenshots) · [Release history](#release-history) · [Upstream credits](#upstream-credits) · [R1.58 settings](#r158-settings) · [Performance testing](#performance-testing) · [Build instructions](BUILD.md)
 
